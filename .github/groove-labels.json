@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "labels": [
+    {
+      "name": "feature",
+      "description": "새 기능이나 콘텐츠 추가",
+      "color": "16a34a"
+    },
+    {
+      "name": "fix",
+      "description": "오류나 회귀 수정",
+      "color": "dc2626"
+    },
+    {
+      "name": "docs",
+      "description": "기획이나 문서 변경",
+      "color": "0284c7"
+    },
+    {
+      "name": "chore",
+      "description": "빌드·패키지·도구 설정 변경",
+      "color": "475569"
+    },
+    {
+      "name": "ui",
+      "description": "화면과 메뉴",
+      "color": "db2777"
+    },
+    {
+      "name": "core",
+      "description": "공용 로직과 기반 시스템",
+      "color": "e11d48"
+    },
+    {
+      "name": "build",
+      "description": "빌드와 배포 설정",
+      "color": "475569"
+    }
+  ]
+}
