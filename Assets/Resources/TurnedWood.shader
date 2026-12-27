@@ -4,6 +4,7 @@ Shader "Checkmate/TurnedWood"
     {
         _BaseColor("Wood", Color) = (1,.76,.48,1)
         _Gloss("Varnish", Range(0,1)) = .53
+        _UseUV("Use mesh UV", Float) = 0
         [HideInInspector] _Cull("Cull", Float) = 2
     }
 
@@ -25,6 +26,7 @@ Shader "Checkmate/TurnedWood"
             CBUFFER_START(UnityPerMaterial)
                 half4 _BaseColor;
                 half _Gloss;
+                float _UseUV;
             CBUFFER_END
 
             struct Varyings
@@ -37,15 +39,16 @@ Shader "Checkmate/TurnedWood"
                 float vertical : TEXCOORD4;
             };
 
-            Varyings Vert(float4 positionOS : POSITION, float3 normalOS : NORMAL)
+            Varyings Vert(float4 positionOS : POSITION, float3 normalOS : NORMAL, float2 uv : TEXCOORD0)
             {
                 Varyings o;
-                o.local = positionOS.xyz;
-                o.pos = TransformObjectToWorld(o.local);
+                // 스키닝된 기물의 나뭇결은 메시의 UV에 고정한다.
+                o.local = _UseUV > .5 ? float3(uv.x, uv.y, 0) : positionOS.xyz;
+                o.pos = TransformObjectToWorld(positionOS.xyz);
                 o.clip = TransformWorldToHClip(o.pos);
                 o.normal = TransformObjectToWorldNormal(normalOS);
                 o.fog = ComputeFogFactor(o.clip.z);
-                o.vertical = normalOS.y;
+                o.vertical = _UseUV > .5 ? 0 : normalOS.y;
                 return o;
             }
 
@@ -81,7 +84,7 @@ Shader "Checkmate/TurnedWood"
                 half3 wood = _BaseColor.rgb * fiber;
                 wood *= lerp(half3(.90,.72,.52), 1, saturate(1 + input.vertical));
                 // 받침 밑면 가장자리에는 어두운 펠트를 남긴다.
-                if (p.y < .018 && p.y >= 0 && length(p.xz) < .293 && length(p.xz) > .19)
+                if (_UseUV < .5 && p.y < .018 && p.y >= 0 && length(p.xz) < .293 && length(p.xz) > .19)
                     wood *= half3(.14,.12,.1);
 
                 Light key = GetMainLight(TransformWorldToShadowCoord(input.pos));

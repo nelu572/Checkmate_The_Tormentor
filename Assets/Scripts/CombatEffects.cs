@@ -14,10 +14,14 @@ public sealed class CombatEffects : MonoBehaviour
         public bool chip;
     }
 
+    enum Shape { Circle, Lane, Ring, Wave, Glint, ParryRing }
+
     readonly Fragment[] fragments = new Fragment[48];
-    int next;
-    Material gold, white, walnut, warning;
-    Transform zone;
+    readonly MeshRenderer[] zones = new MeshRenderer[4];
+    MeshRenderer marker;
+    int next, zoneCount;
+    Material gold, white, walnut;
+    MaterialPropertyBlock warning;
 
     public void Build()
     {
@@ -34,47 +38,114 @@ public sealed class CombatEffects : MonoBehaviour
             fragments[i] = new Fragment { body = body, renderer = renderer };
         }
 
-        warning = new Material(Resources.Load<Shader>("CombatWarning"));
+        warning = new MaterialPropertyBlock();
+        var material = new Material(Resources.Load<Shader>("CombatWarning"));
         Vector3[] corners = { new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1), new(1, 0, -1) };
-        zone = Forge.MeshPart(transform, "Impact area", corners, new[] { 0, 1, 2, 0, 2, 3 }, warning);
-        zone.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
-        zone.gameObject.SetActive(false);
+        var zone = Forge.MeshPart(transform, "Impact area", corners, new[] { 0, 1, 2, 0, 2, 3 }, material);
+        zones[0] = zone.GetComponent<MeshRenderer>();
+        zones[0].shadowCastingMode = ShadowCastingMode.Off;
+        zones[0].enabled = false;
+        for (int i = 1; i < zones.Length; i++)
+            zones[i] = Instantiate(zones[0], transform);
+
+        marker = Instantiate(zones[0], transform);
+        marker.name = "Piece marker";
+        // 셰이더에서 화면 크기에 맞춰 펼치는 원이 가장자리에서 일찍 잘리지 않게 한다.
+        marker.localBounds = new Bounds(Vector3.zero, Vector3.one * 10);
     }
 
-    public void Warning(string action, Vector3 center, Quaternion rotation, float radius, float progress)
+    public void ClearWarnings()
     {
-        if (action == "none")
-        {
-            if (zone.gameObject.activeSelf) zone.gameObject.SetActive(false);
-            return;
-        }
+        for (int i = 0; i < zoneCount; i++)
+            zones[i].enabled = false;
+        zoneCount = 0;
+        marker.enabled = false;
+    }
 
+    public void Glint(Vector3 point, float progress)
+    {
+        marker.transform.position = point;
+        ApplyWarning(marker, Shape.Glint, progress, Vector2.one);
+    }
+
+    public void ParryRing(Vector3 point, float progress)
+    {
+        marker.transform.position = point;
+        ApplyWarning(marker, Shape.ParryRing, progress, Vector2.one);
+    }
+
+    public void Circle(Vector3 center, float radius, float progress) =>
+        Show(Shape.Circle, center, Quaternion.identity, radius, progress);
+
+    public void Lane(Vector3 start, Vector3 end, float halfWidth, float progress)
+    {
+        Vector3 travel = end - start;
+        travel.y = 0;
+        var rotation = travel == Vector3.zero ? Quaternion.identity : Quaternion.LookRotation(travel);
+        Show(Shape.Lane, (start + end) * .5f, rotation, halfWidth, progress, travel.magnitude * .5f);
+    }
+
+    public void Ring(Vector3 center, float radius, float halfWidth, float progress) =>
+        Show(Shape.Ring, center, Quaternion.identity, radius, progress, halfWidth);
+
+    public void Wave(Vector3 center, float radius, float progress) =>
+        Show(Shape.Wave, center, Quaternion.identity, radius, progress);
+
+    // 판정 경계 바깥에 빛 번짐을 그릴 공간을 남긴다.
+    void Show(Shape shape, Vector3 center, Quaternion rotation, float radius, float progress, float extra = 0)
+    {
+        var zone = zones[zoneCount++];
+        float x = radius + .65f + (shape == Shape.Ring ? extra : 0);
+        float z = x + (shape == Shape.Lane ? extra : 0);
         center.y = .032f;
-        zone.SetPositionAndRotation(center, rotation);
-        zone.localScale = Vector3.one * (radius + .6f);
-        warning.SetVector("_Attack", new Vector4(radius, Mathf.Clamp01(progress),
-            action == "sweep" ? 1 : 0, action == "wave" ? 1 : 0));
-        if (!zone.gameObject.activeSelf) zone.gameObject.SetActive(true);
+        zone.transform.SetPositionAndRotation(center, rotation);
+        zone.transform.localScale = new Vector3(x, 1, z);
+        ApplyWarning(zone, shape, progress, new Vector2(x, z), radius, extra);
     }
 
-    public void Sparks(Vector3 point, bool heavy)
+    void ApplyWarning(MeshRenderer zone, Shape shape, float progress, Vector2 extents, float radius = 0, float extra = 0)
     {
-        for (int i = 0; i < (heavy ? 32 : 15); i++)
+        warning.SetVector("_Attack", new Vector4(radius, Mathf.Clamp01(progress), (float)shape, extra));
+        warning.SetVector("_Extents", extents);
+        zone.SetPropertyBlock(warning);
+        zone.enabled = true;
+    }
+
+    public void Sparks(Vector3 point, bool heavy) => Burst(point, heavy, false);
+
+    public void Clash(Vector3 point, float scale = 1) => Burst(point, false, true, scale);
+
+    void Burst(Vector3 point, bool heavy, bool clash, float scale = 1)
+    {
+        int count = clash ? 36 : heavy ? 32 : 15;
+        for (int i = 0; i < count; i++)
         {
             ref Fragment f = ref fragments[next];
             next = (next + 1) % fragments.Length;
-            f.chip = (heavy && i % 2 == 0) || (!heavy && i % 3 == 0);
-            f.renderer.sharedMaterial = f.chip ? walnut : (i % 3 == 0 ? white : gold);
+            f.chip = i % (clash ? 5 : heavy ? 2 : 3) == 0;
+            f.renderer.sharedMaterial = f.chip ? walnut : (i % 3 == 1 ? white : gold);
             f.renderer.enabled = true;
 
-            float angle = Random.value * Mathf.PI * 2;
-            var outward = new Vector3(Mathf.Sin(angle), 0, Mathf.Cos(angle));
-            f.body.position = point + outward * (heavy ? Random.Range(.3f, 1.3f) : .05f) + Vector3.up * .11f;
-            f.velocity = outward * Random.Range(1.9f, heavy ? 9f : 6f)
-                + Vector3.up * (heavy ? Random.Range(2.5f, 8.5f) : Random.Range(-1.8f, 5.4f));
+            if (clash)
+            {
+                // 검이 부딪힌 한 점에서 짧고 가는 불꽃을 사방으로 뿌린다.
+                var direction = Random.onUnitSphere;
+                f.body.position = point + direction * (.12f * scale);
+                f.velocity = (direction * Random.Range(4f, 10f) + Vector3.up * 2) * scale;
+            }
+            else
+            {
+                float angle = Random.value * Mathf.PI * 2;
+                var outward = new Vector3(Mathf.Sin(angle), 0, Mathf.Cos(angle));
+                f.body.position = point + outward * (heavy ? Random.Range(.3f, 1.3f) : .05f) + Vector3.up * .11f;
+                f.velocity = outward * Random.Range(1.9f, heavy ? 9f : 6f)
+                    + Vector3.up * (heavy ? Random.Range(2.5f, 8.5f) : Random.Range(-1.8f, 5.4f));
+            }
             f.remaining = f.chip ? .64f : Random.Range(.13f, .31f);
             f.size = f.chip ? new Vector3(.48f, .25f, 1.7f) * Random.Range(.08f, heavy ? .25f : .135f)
+                : clash ? new Vector3(.021f, .024f, Random.Range(.25f, .64f))
                 : new Vector3(.027f, .03f, Random.Range(.15f, .42f));
+            f.size *= scale;
             f.body.localScale = f.size;
             f.body.rotation = Quaternion.LookRotation(f.velocity);
         }
@@ -106,7 +177,7 @@ public sealed class CombatEffects : MonoBehaviour
 
     public void ResetEffects()
     {
-        zone.gameObject.SetActive(false);
+        ClearWarnings();
         for (int i = 0; i < fragments.Length; i++)
         {
             fragments[i].remaining = 0;

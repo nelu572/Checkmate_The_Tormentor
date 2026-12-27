@@ -2,57 +2,65 @@ using System.Collections.Generic;
 using UnityEngine;
 using static UnityEngine.Mathf;
 
-/// <summary>네 개의 폰 위에 기물을 끼워 조립한 거신병이다.</summary>
+/// <summary>거신병 v10의 FBX 클립과 실제 피격 부위를 연결하는 리그이다.</summary>
 public sealed class TormentorRig : MonoBehaviour
 {
-    // 발의 바닥을 기준으로 쓴다. 앞 오른발은 발 구르기 위치에 맞춰 안쪽으로 내딛는다.
-    public Transform[] Feet { get; } = new Transform[4];
+    public enum Motion
+    {
+        Idle, Walk, Slam, Sweep, Stomp, Jump, Dash, DashBrake, PhaseRoar, RageIdle,
+        Combo, ArmClub, PawnOrbit, KingDrop, StompBarrage, Stagger, StaggerRecover
+    }
+
+    public const float Fps = 60;
+    const string Asset = "Tormentor_Rig_v10";
+    readonly Dictionary<Motion, AnimationClip> clips = new();
+    GameObject model;
+    Transform root;
+    Transform[] bones;
+    Pose[] poses;
+    Motion previous;
+    float blendStart;
+    bool fallen, blending;
+
+    // 배열 순서는 앞 오른발, 앞 왼발, 뒤 오른발, 뒤 왼발이다.
+    public Transform[] Feet { get; private set; }
     public Transform LeftHand { get; private set; }
     public Transform RightHand { get; private set; }
     public Transform Head { get; private set; }
     public Vector3 LandingCenter { get; private set; }
 
-    readonly Transform[] spokes = new Transform[4];
-    readonly Transform[] arms = new Transform[2];
-    readonly Transform[] clubs = new Transform[2];
-    readonly List<Transform> pieces = new();
-    Pose[] standing;
-    Transform waist, trunk;
-    bool fallen;
-
     public void Build()
     {
-        var maple = ChessWood.Material("EAB67E");
-        var pear = ChessWood.Material("F0C18B", .48f);
-        var honey = ChessWood.Material("D89D63", .49f);
-        Transform Add(string kind, float height, Material wood)
+        model = Instantiate(Resources.Load<GameObject>(Asset), transform, false);
+        foreach (var clip in Resources.LoadAll<AnimationClip>(Asset))
         {
-            var piece = ChessWood.Make(transform, kind, height, wood);
-            pieces.Add(piece);
-            return piece;
+            string name = clip.name.Substring(clip.name.LastIndexOf('|') + 1);
+            if (System.Enum.TryParse(name, out Motion motion)) clips[motion] = clip;
         }
 
-        for (int i = 0; i < 4; i++)
+        var skin = model.GetComponentInChildren<SkinnedMeshRenderer>();
+        root = skin.rootBone;
+        bones = root.GetComponentsInChildren<Transform>();
+        poses = new Pose[bones.Length];
+        Transform Bone(string name) => System.Array.Find(bones, bone => bone.name == name);
+        Feet = new[] { Bone("Foot.Front.R"), Bone("Foot.Front.L"), Bone("Foot.Rear.R"), Bone("Foot.Rear.L") };
+        LeftHand = Bone("Forearm.L");
+        RightHand = Bone("Forearm.R");
+        Head = Bone("King");
+
+        // 회전하는 폰과 공중으로 솟는 킹도 기본 자세의 경계 밖에서 그려지도록 한다.
+        skin.localBounds = new Bounds(new Vector3(0, 0, 9), new Vector3(34, 34, 30));
+        var wood = new[] { "A86838", "D99553", "FFDBA2", "BE7B41", "EAB67E", "422622" };
+        var materials = new Material[wood.Length];
+        for (int i = 0; i < wood.Length; i++)
         {
-            Feet[i] = Add("pawn", 3.44f, maple);
-            spokes[i] = Add("pawn", 3.38f, pear);
+            materials[i] = ChessWood.Material(wood[i], i == 5 ? .1f : .52f);
+            materials[i].SetFloat("_UseUV", 1);
         }
-        waist = Add("pawn", 3.05f, honey);
-        trunk = Add("pawn", 4.35f, maple);
-        for (int i = 0; i < 2; i++)
-        {
-            arms[i] = Add("pawn", 2.93f, honey);
-            clubs[i] = Add("pawn", 3.83f, pear);
-        }
-        LeftHand = Forge.Group(transform, "Left pawn", Vector3.zero);
-        RightHand = Forge.Group(transform, "Right pawn", Vector3.zero);
-        Head = Add("king", 3.95f, pear);
+        skin.sharedMaterials = materials;
         BuildShadows();
-        standing = new Pose[pieces.Count];
-        Pose("idle", 0, 0, 0, 0);
     }
 
-    // 받침과 구슬의 접지 그림자는 부품의 높이에 따라 흐려진다.
     void BuildShadows()
     {
         var shade = new Material(Resources.Load<Shader>("ContactShadow"));
@@ -71,147 +79,112 @@ public sealed class TormentorRig : MonoBehaviour
             renderer.sharedMaterial = shade;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
-        foreach (Transform part in pieces)
-        {
-            Contact(part, 0, part == Head ? .55f : .67f);
-            Contact(part, .806f, .42f);
-        }
+        foreach (var foot in Feet) Contact(foot, 3.06f, 2.15f);
+        Contact(LeftHand, 3.45f, 1.65f);
+        Contact(RightHand, 3.45f, 1.65f);
+        Contact(Head, .34f, 2.6f);
     }
 
-    static float Ease(float a, float b, float t) => SmoothStep(0, 1, InverseLerp(a, b, t));
+    public float Frames(Motion motion) => Round(clips[motion].length * Fps);
 
-    /// <summary>관절의 중심을 폰의 구슬 끝에 두고 공격 시점에 맞춰 몸을 기울인다.</summary>
-    public void Pose(string action, float t, float stride, float moving, float hurt)
+    /// <summary>원본 자세에서 팔 길이를 유지하며 팔꿈치를 바깥쪽으로 접고 폰의 머리를 목표에 맞춘다.</summary>
+    public Vector3 AimPiece(Motion motion, Vector3 target, float weight)
     {
-        if (action == "dead")
+        if (motion == Motion.PawnOrbit)
         {
-            Scatter(t);
-            return;
+            var pawn = Feet[0];
+            var center = pawn.TransformPoint(Vector3.up * 1.2f);
+            pawn.position += (target - center) * weight;
+            return pawn.TransformPoint(Vector3.up * 1.2f);
         }
+
+        // 뽑힌 왼팔은 오른손에 잡힌 어깨 쪽 끝을 축으로 회전한다.
+        Transform hand = motion == Motion.Sweep ? RightHand : LeftHand;
+        Transform arm = hand.parent;
+        Vector3 shoulder = arm.position;
+        float upper = Vector3.Distance(shoulder, hand.position);
+        const float lower = 3.04f;
+        Vector3 tip = hand.TransformPoint(Vector3.up * lower);
+        Vector3 reach = Vector3.Lerp(tip, target, weight) - shoulder;
+        float length = Clamp(reach.magnitude, Abs(upper - lower) + .01f, upper + lower - .01f);
+        var axis = reach.normalized;
+        float along = (upper * upper + length * length - lower * lower) / (2 * length);
+        float height = Sqrt(Max(0, upper * upper - along * along));
+        var side = transform.right * (motion == Motion.Combo ? -1 : 1);
+        var bend = Vector3.ProjectOnPlane(side + Vector3.up * .38f - transform.forward * .3f, axis).normalized;
+        Vector3 elbow = axis * along + bend * height;
+        var rotate = Quaternion.FromToRotation(hand.position - shoulder, elbow);
+        arm.rotation = Quaternion.Slerp(Quaternion.identity, rotate, weight) * arm.rotation;
+        var turn = Quaternion.FromToRotation(hand.up, shoulder + axis * length - hand.position);
+        hand.rotation = Quaternion.Slerp(Quaternion.identity, turn, weight) * hand.rotation;
+        return hand.TransformPoint(Vector3.up * lower);
+    }
+
+    /// <summary>판정과 같은 시각의 자세를 적용하고 돌진의 전진 거리를 본에서 분리한다.</summary>
+    public float Sample(Motion motion, float frame, bool snap = false)
+    {
         fallen = false;
-        float lift = Ease(0, .36f, t) * (1 - Ease(.36f, .55f, t));
-        float down = Ease(.36f, .55f, t) * (1 - Ease(.78f, 1, t));
-        float raised = action == "slam" ? lift : 0;
-        float smash = action == "slam" ? down : 0;
-        float step = action == "stomp" ? lift : 0;
-        float land = action == "stomp" ? down : 0;
-        float sweep = action == "sweep" ? Ease(0, .38f, t) * (1 - Ease(.68f, 1, t)) : 0;
-        float angle = SmoothStep(75, -75, InverseLerp(.44f, .65f, t));
-        float rock = Sin(stride) * moving;
-        float breathe = Sin(Time.time * 1.83f);
-        Vector3 hub = new(.16f * rock - .43f * step, 3.14f - .13f * Abs(rock) + .045f * breathe
-            - .36f * smash - .3f * sweep - .47f * land, .08f * rock);
-
-        for (int i = 0; i < Feet.Length; i++)
+        if (snap) blending = false;
+        else if (motion != previous)
         {
-            int s = i % 2 == 0 ? -1 : 1;
-            bool front = i < 2;
-            float phase = stride + ((front ? s : -s) > 0 ? 0 : PI);
-            float footLift = Max(0, Cos(phase)) * moving;
-            Vector3 basePoint = new(s * (front ? 2.81f : 1.25f), 0, front ? .51f : -2.47f);
-            Vector3 pos = basePoint + new Vector3(0, .87f * footLift, 1.14f * Sin(phase) * moving);
-            if (i == 1)
-            {
-                pos += new Vector3(.07f, 2.55f, 1.25f) * step;
-                pos = Vector3.Lerp(pos, new Vector3(1.6f, 0, .19f), land);
-            }
-            var tilt = Quaternion.Euler(-9 * footLift - (i == 1 ? 13 * step : 0), 0, -s * 5 * footLift);
-            Feet[i].SetLocalPositionAndRotation(pos, tilt);
-            Vector3 knee = pos + tilt * Vector3.up * 2.77f;
-            Join(spokes[i], hub, knee);
+            blending = true;
+            blendStart = frame;
+            for (int i = 1; i < bones.Length; i++)
+                poses[i] = new Pose(bones[i].localPosition, bones[i].localRotation);
         }
 
-        float yaw = 6 * rock + 16 * raised - 36 * smash + sweep * (angle - 49);
-        float pitch = 6 + 1.6f * breathe - 9 * hurt - 17 * raised + 48 * smash + 49 * sweep + 18 * land;
-        float roll = 6 - 4 * rock + 8 * raised - 25 * smash - 25 * sweep + 13 * step;
-        var lean = Quaternion.Euler(pitch, yaw, roll);
-        var lower = Quaternion.Euler(.56f * pitch, yaw, .63f * roll);
-        waist.SetLocalPositionAndRotation(hub, lower);
-        Vector3 chest = hub + lower * Vector3.up * 2.23f;
-        trunk.SetLocalPositionAndRotation(chest, lean);
-        Vector3 neck = chest + lean * Vector3.up * 3.96f;
-        Head.SetLocalPositionAndRotation(neck, Quaternion.Euler(pitch * .68f + 7, yaw * .7f, roll + 5 - 4 * hurt));
+        previous = motion;
+        clips[motion].SampleAnimation(model, frame / Fps);
+        float distance = transform.InverseTransformPoint(root.position).z;
+        root.localPosition = Vector3.zero;
 
-        Vector3 socket = chest + lean * Vector3.up * 2.97f;
-        for (int i = 0; i < 2; i++)
+        if (blending)
         {
-            int s = i == 0 ? -1 : 1;
-            Vector3 shoulder = socket + lean * Vector3.right * (.54f * s);
-            Vector3 hand = shoulder + lean * new Vector3(4.95f * s, -1.36f + .48f * s + .24f * breathe, 1.27f - rock * s);
-            if (i == 1)
+            float weight = SmoothStep(0, 1, (frame - blendStart) / 9);
+            blending = weight < 1;
+            for (int i = 1; i < bones.Length; i++)
             {
-                hand = Vector3.Lerp(hand, new Vector3(3.1f, 12.6f, .67f), raised);
-                hand = Vector3.Lerp(hand, new Vector3(0, .74f, 5), smash);
-                hand += new Vector3(0, 3, 8) * (raised * smash);
-                hand = Vector3.Lerp(hand, Quaternion.Euler(0, angle, 0) * new Vector3(0, 1.46f, 7), sweep);
+                var bone = bones[i];
+                bone.SetLocalPositionAndRotation(Vector3.Lerp(poses[i].position, bone.localPosition, weight),
+                    Quaternion.Slerp(poses[i].rotation, bone.localRotation, weight));
             }
-            else
-            {
-                hand = Vector3.Lerp(hand, new Vector3(-4.6f, 3.15f, 3.55f), smash);
-                hand = Vector3.Lerp(hand, shoulder + lean * new Vector3(-4.55f, -.86f, -.92f), sweep);
-            }
-            // 준비 동작에서 구슬이 길게 늘어나지 않게 하고 타격할 때는 예고한 지점까지 뻗는다.
-            Vector3 resting = shoulder + Vector3.ClampMagnitude(hand - shoulder, 5.52f);
-            hand = Vector3.Lerp(resting, hand, Max(smash, sweep));
-            (i == 0 ? LeftHand : RightHand).localPosition = hand;
-            Vector3 axis = hand - shoulder;
-            Vector3 pole = lean * new Vector3(s, .15f, -1);
-            const float upper = 2.93f * .806f, lowerArm = 3.83f * .806f;
-            float along = axis.magnitude > upper + lowerArm ? .434f * axis.magnitude :
-                .5f * (axis.magnitude + (upper * upper - lowerArm * lowerArm) / axis.magnitude);
-            float bend = Sqrt(Max(0, upper * upper - along * along));
-            Vector3 elbow = shoulder + along * axis.normalized + Vector3.ProjectOnPlane(pole, axis).normalized * bend;
-            Join(arms[i], shoulder, elbow);
-            Join(clubs[i], elbow, hand);
         }
+        return distance;
     }
 
-    // 시작점은 넓은 밑판, 끝점은 폰 머리 중심이다.
-    static void Join(Transform part, Vector3 start, Vector3 end)
-    {
-        Vector3 axis = end - start;
-        part.SetLocalPositionAndRotation(start, Quaternion.FromToRotation(Vector3.up, axis));
-        float width = part.localScale.x;
-        part.localScale = new Vector3(width, axis.magnitude / .806f, width);
-    }
-
-    /// <summary>마지막 공격 자세에서 관절이 풀리고 기물들이 판 위로 떨어진다.</summary>
-    void Scatter(float t)
+    /// <summary>마지막 전투 자세에서 각 기물을 분리하고 판 안쪽에 킹이 보이도록 쓰러뜨린다.</summary>
+    public void Scatter(float elapsed)
     {
         if (!fallen)
         {
             fallen = true;
-            Vector3 root = transform.position;
-            LandingCenter = new Vector3(Clamp(root.x, -16.5f, 16.5f), root.y, Clamp(root.z, -16.5f, 16.5f));
-            for (int i = 0; i < pieces.Count; i++)
-                standing[i] = new Pose(pieces[i].localPosition, pieces[i].localRotation);
+            var p = transform.position;
+            LandingCenter = new Vector3(Clamp(p.x, -16, 16), 0, Clamp(p.z, -16, 16));
+            for (int i = 1; i < bones.Length; i++)
+                poses[i] = new Pose(bones[i].position, bones[i].rotation);
         }
-        Vector3 origin = transform.InverseTransformPoint(LandingCenter);
-        for (int i = 0; i < pieces.Count; i++)
+        // 부모부터 월드 좌표를 적용하고 십자가는 킹과 함께 움직인다.
+        for (int i = 1; i < bones.Length; i++)
         {
-            Transform part = pieces[i];
-            var start = standing[i];
-            bool king = part == Head;
-            float travel = Ease(0, king ? .95f : .8f, t);
-            float h = part.localScale.y;
-            // 판 가장자리에서도 기물이 떨어지지 않게 하고, 킹이 맨 앞에 구르도록 비워 둔다.
-            bool outer = i < 8;
-            float spin = outer ? 14 + i * 40 : 6 + (i - 8) * 60;
-            var radial = Quaternion.Euler(0, spin + 4 * Sin(i * 4), 0);
-            Vector3 center = origin + radial * Vector3.forward * (outer ? 5.82f : 2.9f);
-            if (king) center = origin + new Vector3(-2.53f, 0, 5.02f);
-            float floor = part.localScale.x * (king ? .244f : .31f);
-            float slope = (floor - part.localScale.x * (king ? .14f : .194f)) / (.806f * h);
-            var final = Quaternion.Euler(0, king ? 68 : spin + 87 + (i % 2) * 180 + 10 * Cos(i), 0)
-                * Quaternion.Euler(90 + Asin(Clamp01(slope)) * Rad2Deg, 0, 0);
-            Quaternion rot = Quaternion.Slerp(start.rotation, final, travel);
-            Vector3 pos = Vector3.Lerp(start.position, center - final * Vector3.up * h * .48f, travel);
-            float airTime = king ? .72f : .31f + start.position.y * .043f;
-            float drop = Clamp01(t / airTime);
-            float bounce = Max(0, t - airTime);
-            pos.y = Lerp(start.position.y, floor, drop * drop) + Abs(Sin(bounce * 19)) * 1.22f * Exp(-8 * bounce);
-            pos.y = Max(pos.y, part.localScale.x * (king ? .14f : .194f) - (rot * Vector3.up).y * h * .806f);
-            part.SetLocalPositionAndRotation(pos, rot);
+            Transform bone = bones[i];
+            if (bone.parent == Head) continue;
+            var start = poses[i];
+            bool king = bone == Head;
+            float spin = 137.5f * i;
+            Vector3 radial = Quaternion.Euler(0, spin, 0) * Vector3.forward;
+            Vector3 target = LandingCenter + transform.rotation * (king ? new Vector3(-1,0,5)
+                : radial * (i % 2 == 0 ? 6.4f : 3.1f));
+            var final = transform.rotation * Quaternion.Euler(0, king ? 75 : spin + 85, 0)
+                * Quaternion.Euler(90, 0, 0);
+            float radius = king ? 1.48f : bone.name.StartsWith("Strut") ? .68f :
+                bone.name.StartsWith("Foot") || bone.name == "Chest" ? 1.13f : .97f;
+            float center = king ? 2.35f : bone.name == "Pelvis" ? 0 : 1.54f;
+            float time = .46f + .045f * start.position.y;
+            float t = Clamp01(elapsed / time);
+            Vector3 pos = Vector3.Lerp(start.position, target - final * Vector3.up * center, SmoothStep(0, 1, t));
+            float bounce = Max(0, elapsed - time);
+            pos.y = Lerp(start.position.y, radius, t*t) + Abs(Sin(16 * bounce)) * Exp(-6 * bounce);
+            bone.SetPositionAndRotation(pos, Quaternion.Slerp(start.rotation, final, t));
         }
     }
 }

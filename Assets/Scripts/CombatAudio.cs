@@ -99,9 +99,9 @@ public sealed class CombatAudio : MonoBehaviour
         Save("sweep");
 
         Begin(.33f);
-        Noise(0, 1.38f, .081f, 370, 3050, .065f);
-        Noise(.048f, .53f, .049f, 2400, 8400, .034f);
-        Tone(.06f, .17f, .04f, 186, 386);
+        Noise(0, 1.38f, .081f, 370, 3050, .045f);
+        Noise(.038f, .53f, .049f, 2400, 8400, .024f);
+        Tone(.047f, .17f, .04f, 186, 386);
         Save("swing");
 
         Begin(.61f);
@@ -146,7 +146,79 @@ public sealed class CombatAudio : MonoBehaviour
         Noise(0, 1.92f, .3f, 42, 730);
         Noise(.22f, .33f, .1f, 180, 2480);
         Save("defeat");
+
+        // 몸통이 뒤틀리는 낮은 울림에 기물끼리 부딪치는 소리를 겹친다.
+        Begin(1.95f);
+        Tone(0, .73f, .37f, 56, 87);
+        Noise(0, 2.4f, .56f, 54, 720, .17f);
+        Noise(.19f, 1.04f, .42f, 460, 1910, .18f);
+        for (int i = 0; i < 20; i++)
+        {
+            float strain = .14f + i * .041f + i * i * .0015f;
+            Tone(strain, .33f - .012f * i, .084f, 126 - 3 * i, 28);
+            Noise(strain, .42f, .036f, 370, 2400);
+        }
+        Save("roar");
+
+        Begin(.84f);
+        Noise(0, 1.74f, .25f, 74, 1100, .07f);
+        Noise(.064f, .97f, .27f, 980, 5100, .13f);
+        Tone(.008f, .72f, .125f, 76, 182);
+        for (int i = 0; i < 6; i++)
+            Noise(.012f + i * .081f - i * i * .005f, .59f, .026f, 270, 3100);
+        Save("charge");
+
+        Begin(1.12f);
+        Tone(0, .69f, .14f, 142, 135);
+        Tone(.01f, .29f, .19f, 491, 13);
+        Noise(0, 1.15f, .07f, 560, 6100);
+        for (int i = 0; i < 5; i++)
+        {
+            float clack = .1f + i * .17f - i * i * .016f;
+            Tone(clack, .62f / (1 + .31f * i), .047f, 207 + 16 * i, 45);
+            Noise(clack, .63f, .034f, 350, 4600);
+        }
+        Save("stagger");
+
+        Begin(.92f);
+        Tone(0, 1.08f, .16f, 52, 138);
+        Tone(.024f, .64f, .074f, 159, 85);
+        Noise(0, 1.12f, .037f, 390, 6100);
+        Noise(.014f, 2.35f, .15f, 42, 790);
+        Noise(.097f, .64f, .091f, 430, 2700);
+        Save("land");
+
+        // 예고음은 패링 성공음과 겹치지 않도록 짧고 높게 울린다.
+        Begin(.18f);
+        Noise(0, .38f, .009f, 2800, 8400);
+        Tone(0, .23f, .041f, 2137, -92);
+        Tone(.002f, .1f, .028f, 3571);
+        Tone(.003f, .06f, .022f, 5248);
+        Save("ready");
+
+        // 검이 나무를 쳐내는 순간의 짧은 충격 뒤로 금속의 잔향이 남는다.
+        Begin(.58f);
+        Noise(0, 1.14f, .016f, 970, 9100);
+        Tone(0, .69f, .054f, 125, 174);
+        Tone(.002f, .49f, .037f, 468, 28);
+        Tone(.003f, .39f, .104f, 1239, 35);
+        Tone(.004f, .2f, .078f, 2927, 63);
+        Tone(.006f, .12f, .038f, 4671);
+        Noise(.024f, .52f, .064f, 1200, 6300, .013f);
+        Save("parry");
+
+        Begin(.73f);
+        Noise(0, 1.35f, .023f, 490, 8100);
+        Tone(0, 1.05f, .113f, 66, 172);
+        Tone(.004f, .69f, .063f, 238, 63);
+        Tone(.005f, .38f, .043f, 697);
+        Tone(.009f, .17f, .076f, 1441);
+        Noise(.018f, 1.19f, .1f, 73, 930);
+        Noise(.047f, .51f, .039f, 970, 5300);
+        Noise(.083f, .27f, .027f, 1400, 6900);
+        Save("heavy");
     }
 
     public void Play(string cue) => source.PlayOneShot(clips[cue], .76f);
+    public void Stop() => source.Stop();
 }

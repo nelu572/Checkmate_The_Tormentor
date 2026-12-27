@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-/// <summary>메뉴, 전투 정보와 피격 표시를 그린다.</summary>
+/// <summary>메뉴, 컷신 자막과 전투 표시를 관리하는 화면이다.</summary>
 public sealed class DuelUI : MonoBehaviour
 {
     readonly Color gold = new Color32(229, 191, 125, 255);
@@ -9,11 +9,13 @@ public sealed class DuelUI : MonoBehaviour
     readonly Color ink = new Color32(24, 16, 11, 255);
     readonly Color brass = new Color32(171, 126, 68, 255);
     readonly Color red = new Color32(224, 66, 42, 255);
+    readonly Color crimson = new Color32(202, 32, 54, 255);
     static readonly Vector2 Center = new(.5f, .5f);
     Font serif, korean;
     RectTransform menu, hud, hitMarker;
-    RectTransform warning;
-    Text headline, subtitle, primary, secondary, playerHP;
+    CanvasGroup cinema, reveal;
+    Text shotTitle, shotCaption;
+    Text headline, subtitle, primary, secondary, playerHP, phase, bossCue;
     Image button, enemyBar, lifeBar, dashBar, injury, hitTint;
 
     RectTransform Rect(Transform parent, string label, float x, float y, float w, float h)
@@ -75,6 +77,23 @@ public sealed class DuelUI : MonoBehaviour
         panel.rectTransform.anchorMin = Vector2.zero;
         panel.rectTransform.anchorMax = Vector2.one;
         return panel;
+    }
+
+    Sprite ParryRings()
+    {
+        const int size = 64;
+        var texture = new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
+        for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++)
+        {
+            float radius = new Vector2(x - 31.5f, y - 31.5f).magnitude;
+            bool inner = radius < 20;
+            Color line = inner ? pearl : gold;
+            line.a = Mathf.Clamp01(2.5f - Mathf.Abs(radius - (inner ? 13 : 26)));
+            texture.SetPixel(x, y, line);
+        }
+        texture.Apply(true, true);
+        return Sprite.Create(texture, new Rect(0, 0, size, size), Center, 100, 0, SpriteMeshType.FullRect);
     }
 
     // 체스 킹의 선반 가공 단면과 둘레의 각인을 하나의 문장으로 그린다.
@@ -186,22 +205,29 @@ public sealed class DuelUI : MonoBehaviour
         secondary = Label(left, "게임 종료", 0, -259, 24, pearl, false, 312);
         DropShadow(secondary);
 
-        var hints = Rect(menu, "Controls", 94, 72, 0, 0);
+        var hints = Rect(menu, "Controls", 32, 72, 0, 0);
         hints.anchorMax = hints.anchorMin = Vector2.zero;
         void Hint(int x, string key, int width, string action)
         {
             var trim = Panel(hints, x + width / 2f, 0, width, 38, brass);
             Panel(trim.transform, 0, 0, width - 2.5f, 35.5f, ink);
             Label(trim.transform, key, 0, 1, 20, gold);
-            var caption = Label(hints, action, x + width + 16, 1, 21, pearl, false, 108);
+            var caption = Label(hints, action, x + width + 12, 1, 21, pearl, false, action.Length * 24);
             caption.rectTransform.pivot = new Vector2(0, .5f);
             caption.alignment = TextAnchor.MiddleLeft;
             DropShadow(caption);
         }
-        Hint(0, "WASD", 88, "이동");
-        Hint(211, "좌클릭", 88, "공격");
-        Hint(422, "Shift", 75, "대시");
-        Hint(620, "Esc", 58, "일시정지");
+        Hint(0, "WASD", 79, "이동");
+        Hint(155, "좌클릭", 76, "공격");
+        Hint(307, "우클릭", 76, "패링");
+        Hint(459, "Shift", 64, "대시");
+        Hint(599, "Space", 78, "점프");
+        Hint(753, "Esc", 54, "일시정지");
+
+        Panel(hints, 164, 61, 32, 32, Color.white).sprite = ParryRings();
+        DropShadow(Label(hints, "기물의 두 원이 겹칠 때 우클릭", 326, 62, 21, pearl));
+        Panel(hints, 494, 61, 6, 6, brass, 45);
+        DropShadow(Label(hints, "충격파는 점프로 피하기", 632, 62, 21, pearl));
 
         hud = Rect(canvas.transform, "Combat", 0, 0, 0, 0);
         hud.anchorMin = Vector2.zero;
@@ -214,7 +240,14 @@ public sealed class DuelUI : MonoBehaviour
 
         var boss = Rect(hud, "Boss", 0, -89, 940, 80);
         boss.anchorMax = boss.anchorMin = new Vector2(.5f, 1);
-        DropShadow(Label(boss, "체크메이트의 거신병", 0, 28, 27, pearl));
+        DropShadow(Label(boss, "체크메이트의 거신병", 0, 28, 27, pearl, false, 440));
+        Panel(boss, -392, 28, 28, 28, brass, 45);
+        Panel(boss, -392, 28, 25, 25, ink, 45);
+        phase = Label(boss, "I", -392, 28, 21, gold, true, 40);
+        bossCue = Label(boss, "", 330, 28, 23, gold, false, 160);
+        bossCue.alignment = TextAnchor.MiddleRight;
+        bossCue.fontStyle = FontStyle.Bold;
+        DropShadow(bossCue);
         enemyBar = Bar(boss, 0, -10, 820, 10, red);
 
         var player = Rect(hud, "Vitals", 261, 98, 400, 108);
@@ -228,13 +261,6 @@ public sealed class DuelUI : MonoBehaviour
 
         Panel(hud, 0, 0, 9, 9, ink, 45);
         Panel(hud, 0, 0, 6, 6, Color.white, 45);
-        warning = Rect(hud, "Incoming", 0, 0, 80, 80);
-        foreach (int s in new[] { -1, 1 })
-        {
-            Panel(warning, s * 36, 6, 5, 18, red, -s * 37);
-            Panel(warning, s * 36, -6, 5, 18, red, s * 37);
-            Panel(warning, s * 41, 0, 5, 5, gold, 45);
-        }
         hitMarker = Rect(hud, "Contact", 0, 0, 60, 60);
         for (int i = 0; i < 4; ++i)
         {
@@ -242,6 +268,50 @@ public sealed class DuelUI : MonoBehaviour
             Vector3 p = Quaternion.Euler(0, 0, angle) * Vector3.right * 17;
             Panel(hitMarker, p.x, p.y, 16, 3.5f, gold, angle);
         }
+        BuildCinema(canvas.transform);
+    }
+
+    void BuildCinema(Transform canvas)
+    {
+        var frame = Rect(canvas, "Cinema", 0, 0, 0, 0);
+        frame.anchorMin = Vector2.zero;
+        frame.anchorMax = Vector2.one;
+        cinema = frame.gameObject.AddComponent<CanvasGroup>();
+        for (int i = 0; i < 2; i++)
+        {
+            var bar = Panel(frame, 0, 0, 0, 88, Color.black).rectTransform;
+            bar.anchorMin = new Vector2(0, i);
+            bar.anchorMax = new Vector2(1, i);
+            bar.pivot = new Vector2(.5f, i);
+        }
+        var skip = Label(frame, "Space    건너뛰기", -48, 44, 20, new Color32(212, 202, 184, 255), false, 214);
+        skip.rectTransform.anchorMin = skip.rectTransform.anchorMax = Vector2.right;
+        skip.rectTransform.pivot = new Vector2(1, .5f);
+        skip.alignment = TextAnchor.MiddleRight;
+
+        var title = Rect(frame, "Reveal", 0, 0, 760, 120);
+        title.anchorMin = title.anchorMax = new Vector2(.5f, .215f);
+        reveal = title.gameObject.AddComponent<CanvasGroup>();
+        shotTitle = Label(title, "", 0, -13, 52, pearl);
+        shotTitle.fontStyle = FontStyle.Bold;
+        shotCaption = Label(title, "", 0, 43, 21, gold, true);
+        DropShadow(shotTitle);
+        DropShadow(shotCaption);
+        for (int s = -1; s <= 1; s += 2)
+        {
+            Panel(title, s * 222, 42, 132, 2, brass);
+            Panel(title, s * 156, 42, 7, 7, gold, 45);
+        }
+    }
+
+    public void Cinematic(float progress, bool phase)
+    {
+        cinema.alpha = Mathf.Clamp01(Mathf.Min(progress, 1 - progress) * 16);
+        float enter = phase ? .36f : .52f;
+        float exit = phase ? .77f : .94f;
+        reveal.alpha = Mathf.SmoothStep(0, 1, Mathf.Min(progress - enter, exit - progress) * 12);
+        float rise = Mathf.SmoothStep(-15, 0, (progress - enter) * 6);
+        ((RectTransform)reveal.transform).anchoredPosition = new Vector2(0, rise);
     }
 
     Image Bar(Transform root, float x, float y, float width, float height, Color color)
@@ -261,8 +331,17 @@ public sealed class DuelUI : MonoBehaviour
 
     public void Show(Duel.State state)
     {
+        bool cutscene = state is Duel.State.Intro or Duel.State.Phase;
         hud.gameObject.SetActive(state == Duel.State.Fighting);
-        menu.gameObject.SetActive(state != Duel.State.Fighting && state != Duel.State.Ending);
+        menu.gameObject.SetActive(!cutscene && state != Duel.State.Fighting && state != Duel.State.Ending);
+        cinema.gameObject.SetActive(cutscene);
+        if (cutscene)
+        {
+            bool roar = state == Duel.State.Phase;
+            shotTitle.text = roar ? "포효" : "체크메이트의 거신병";
+            shotCaption.text = roar ? "P H A S E    II" : "T H E    T O R M E N T O R";
+            Cinematic(0, roar);
+        }
         if (!menu.gameObject.activeSelf) return;
         bool title = state == Duel.State.Title;
         headline.text = state switch
@@ -287,22 +366,26 @@ public sealed class DuelUI : MonoBehaviour
         return first ? 1 : second ? 2 : 0;
     }
 
-    public void UpdateCombat(int hp, float enemy, float dash, float hurt, float hit, float danger)
+    public void UpdateCombat(int hp, float enemy, float dash, float hurt, float hit,
+        bool enraged, bool counter, bool transitioning)
     {
         void ScaleBar(Image bar, float level) => bar.rectTransform.localScale = new Vector3(level, 1, 1);
         ScaleBar(lifeBar, hp / 100f);
         ScaleBar(enemyBar, enemy);
         ScaleBar(dashBar, dash);
+        bool secondPhase = enraged || transitioning;
+        phase.text = secondPhase ? "II" : "I";
+        enemyBar.color = secondPhase ? crimson : red;
+        bossCue.text = transitioning ? "포효" : counter ? "킹 노출" : "";
+        bossCue.color = transitioning ? pearl : gold;
         if (lastHP != hp)
         {
             lastHP = hp;
             playerHP.text = hp.ToString();
         }
         injury.color = new Color(1, 1, 1, hurt * .92f);
-        hitTint.color = new Color(1, .92f, .68f, hit * .12f);
+        hitTint.color = new Color(1, .92f, .68f, hit * .065f);
         hitMarker.gameObject.SetActive(hit > .05f);
-        warning.gameObject.SetActive(danger > .36f);
-        warning.localScale = Vector3.one * Mathf.Lerp(2.5f, .8f, danger);
     }
 
     int lastHP;
