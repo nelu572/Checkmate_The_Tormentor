@@ -23,6 +23,7 @@ public sealed class Duel : MonoBehaviour
     const float JumpHeight = 1.1f;
     const float DrawTime = .52f;
     const float NockTime = .26f;
+    const float WheelQuietTime = .18f;
     static readonly float[] SwingDuration = { .32f, .30f, .36f, .31f, .42f };
     static readonly Vector2[] CutDirection = { new(-1, 1), new(1, -.45f), new(0, 1), new(-.55f, -1), new(1, 1) };
     Tormentor boss;
@@ -43,6 +44,7 @@ public sealed class Duel : MonoBehaviour
     int health, cutIndex;
     float idleTime, draw, impact;
     float pull, release, aim;
+    float wheelReadyAt;
     float AimWeight => SmoothStep(0, 1, aim);
     bool bowEquipped, drawing, queuedCut;
 
@@ -259,10 +261,15 @@ public sealed class Duel : MonoBehaviour
         else if (keys.f4Key.wasPressedThisFrame) boss.PreviewWake(position, 1, 2);
 #endif
         fightTime += dt;
+        // 휠을 한 번 길게 굴려도 첫 입력에만 전환하고, 마지막 입력부터 간격을 잰다.
+        bool scrolled = mouse.scroll.ReadValue().y != 0;
+        bool switchByWheel = scrolled && Time.unscaledTime >= wheelReadyAt;
+        if (scrolled) wheelReadyAt = Time.unscaledTime + WheelQuietTime;
+
         bool equip = bowEquipped;
         if (keys.digit1Key.wasPressedThisFrame || keys.numpad1Key.wasPressedThisFrame) equip = true;
         else if (keys.digit2Key.wasPressedThisFrame || keys.numpad2Key.wasPressedThisFrame) equip = false;
-        else if (mouse.scroll.ReadValue().y != 0) equip = !bowEquipped;
+        else if (switchByWheel) equip = !bowEquipped;
         if (bowEquipped != equip)
         {
             // 무기를 바꿔도 이미 휘두른 검의 남은 시간은 유지한다.
