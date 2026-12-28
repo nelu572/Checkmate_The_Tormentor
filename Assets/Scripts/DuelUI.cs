@@ -1,392 +1,425 @@
 using UnityEngine;
 using UnityEngine.UI;
+using static PaperCut.Form;
+using static Ink;
+using static UnityEngine.Mathf;
 
-/// <summary>메뉴, 컷신 자막과 전투 표시를 관리하는 화면이다.</summary>
+/// <summary>전투 정보와 기물 위의 표식, 컷신 자막, 일시정지 화면을 표시한다.</summary>
 public sealed class DuelUI : MonoBehaviour
 {
-    readonly Color gold = new Color32(229, 191, 125, 255);
-    readonly Color pearl = new Color32(255, 243, 215, 255);
-    readonly Color ink = new Color32(24, 16, 11, 255);
-    readonly Color brass = new Color32(171, 126, 68, 255);
-    readonly Color red = new Color32(224, 66, 42, 255);
-    readonly Color crimson = new Color32(202, 32, 54, 255);
-    static readonly Vector2 Center = new(.5f, .5f);
-    Font serif, korean;
-    RectTransform menu, hud, hitMarker;
-    CanvasGroup cinema, reveal;
-    Text shotTitle, shotCaption;
-    Text headline, subtitle, primary, secondary, playerHP, phase, bossCue;
-    Image button, enemyBar, lifeBar, dashBar, injury, hitTint;
-
-    RectTransform Rect(Transform parent, string label, float x, float y, float w, float h)
+    struct PawnMark
     {
-        var rect = (RectTransform)new GameObject(label, typeof(RectTransform)).transform;
-        rect.SetParent(parent, false);
-        rect.sizeDelta = new Vector2(w, h);
-        rect.anchoredPosition = new Vector2(x, y);
-        return rect;
+        public RectTransform root, gauge, fill;
+        public GameObject shatter;
+        public bool broken;
+        public Vector3 brokenAt;
     }
 
-    Image Panel(Transform root, float x, float y, float w, float h, Color color, float angle = 0)
+    readonly PawnMark[] pawns = new PawnMark[4];
+    readonly PaperCut[] brokenPawns = new PaperCut[Tormentor.PawnGoal];
+    readonly PaperCut[] armTicks = new PaperCut[3];
+    RectTransform armWarning, armPointer;
+    PaperCut armBadge;
+    Text armBang;
+    RectTransform hud, bossPanel, vital, weapon, life, dodge, enemy, damageTrail, opening, openingTime;
+    RectTransform reticle, hitMarker, crown, king, alert, guard, upper, lower, banner, pauseSheet, pauseTitle;
+    CanvasGroup hudGroup, pause, cinema, reveal;
+    Text hpText, phase, status, shotTitle, shotCaption;
+    Image hitTint, injury;
+    PaperCut edge, bowIcon, swordIcon;
+    CutMenu options;
+    Duel.State current;
+    int lastHP = -1;
+    float hudTime, pauseTime, delayedLife, crownTime;
+
+    public SceneCut Build(CombatAudio sound, int pawnDurability)
     {
-        var image = Rect(root, "Inlay", x, y, w, h).gameObject.AddComponent<Image>();
-        image.raycastTarget = false;
-        image.color = color;
-        image.rectTransform.localRotation = Quaternion.Euler(0, 0, angle);
-        return image;
+        var canvas = Ink.Canvas("In battle");
+        hud = Full(canvas, "Combat");
+        hudGroup = hud.gameObject.AddComponent<CanvasGroup>();
+        hitTint = Full(hud, "Impact").gameObject.AddComponent<Image>();
+        hitTint.raycastTarget = false;
+        injury = Full(hud, "Wound").gameObject.AddComponent<Image>();
+        injury.raycastTarget = false;
+        BuildTargets(pawnDurability);
+        BuildArmWarning();
+        BuildHealth();
+        BuildPlayer();
+        BuildCinema(canvas);
+        BuildPause(canvas, sound);
+        return new SceneCut(canvas);
     }
 
-    Text Label(Transform root, string words, float x, float y, int size, Color color,
-        bool latin = false, float width = 900)
+    void BuildHealth()
     {
-        var label = Rect(root, words, x, y, width, size * 1.8f).gameObject.AddComponent<Text>();
-        label.font = latin ? serif : korean;
-        label.fontSize = size;
-        label.alignment = TextAnchor.MiddleCenter;
-        label.horizontalOverflow = HorizontalWrapMode.Overflow;
-        label.verticalOverflow = VerticalWrapMode.Overflow;
-        label.raycastTarget = false;
-        label.color = color;
-        label.text = words;
-        return label;
+        bossPanel = Group(hud, "The Tormentor");
+        bossPanel.anchorMin = bossPanel.anchorMax = new Vector2(.5f, 1);
+        Cut(bossPanel, Torn, 1, 0, 919, 63, Black, .3f);
+        Cut(bossPanel, Edge, -292, -28, 360, 12, Red);
+        var tag = Group(bossPanel, "Name", -206, 37, 0, 0, 3);
+        Cut(tag, Band, 0, -2, 326, 48, Black);
+        Cut(tag, Check, 126, 7, 42, 21, Red);
+        Label(tag, "체크메이트의 거신병", -21, 2, 25, Paper);
+        damageTrail = Meter(bossPanel, 0, 0, 814, 19, Paper);
+        enemy = Cut(damageTrail.parent, Band, -407, 0, 814, 19, Red).rectTransform;
+        enemy.pivot = new Vector2(0, .5f);
+        Panel(bossPanel, 0, 0, 4, 22, Black, -28);
+        var crest = Group(bossPanel, "Crest", -420, 17, 0, 0, 6);
+        Cut(crest, Diamond, -5, -2, 107, 103, Red);
+        Cut(crest, Diamond, 0, 0, 104, 114, Paper);
+        Cut(crest, Diamond, 0, 0, 92, 101, Black);
+        Cut(crest, Crown, 0, 1, 46, 40, Gold);
+
+        var tracker = Group(bossPanel, "Phase", 315, 37, 0, 0, -2);
+        Cut(tracker, Band, 0, 0, 191, 43, Black);
+        phase = Label(tracker, "PHASE  I", -37, 2, 25, Paper, true);
+        Panel(tracker, 8, 0, 2, 24, Paper, -13);
+        for (int i = 0; i < brokenPawns.Length; i++)
+            brokenPawns[i] = Cut(tracker, Pawn, 32 + 29 * i, 0, 24, 26, Paper);
+        guard = Group(tracker, "Armor", 106, -1);
+        Cut(guard, Shield, 0, -1, 39, 43, Black);
+        Cut(guard, Shield, 0, 0, 31, 35, Gold);
+        Cut(guard, Shield, 0, 0, 22, 26, Black);
+        Cut(guard, Crown, 0, 2, 16, 13, Gold);
+
+        opening = Group(bossPanel, "Break", 0, -52, 0, 0, 2);
+        edge = Cut(opening, Torn, 0, 0, 314, 49, Gold);
+        status = Label(opening, "그로기", 0, 3, 26, Black);
+        openingTime = Meter(opening, 0, -27, 266, 7, Gold);
     }
 
-    // 화면비가 달라도 가장자리까지 그라데이션이 이어지도록 한다.
-    Image Shade(RectTransform root, Color tone, bool side)
+    void BuildPlayer()
     {
-        var texture = new Texture2D(128, 64, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
-        for (int x = 0; x < 128; ++x)
-        for (int y = 0; y < 64; ++y)
-        {
-            float u = x / 127f, v = y / 63f;
-            float rim = Mathf.Pow(Mathf.Abs(2 * v - 1), 4);
-            Color pixel = tone;
-            if (side)
-            {
-                float left = 1 - Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.19f, .58f, u));
-                float light = 1 - Mathf.Clamp01((u - .25f) * (u - .25f) * 10 + (v - .57f) * (v - .57f) * 3);
-                pixel = Color.Lerp(tone, new Color32(46, 30, 18, 255), .5f * light);
-                pixel.a = Mathf.Clamp01(left * .94f + rim * .44f);
-            }
-            else pixel.a = Mathf.Clamp01(rim + Mathf.Pow(Mathf.Abs(2 * u - 1), 4));
-            texture.SetPixel(x, y, pixel);
-        }
-        texture.Apply(false, true);
-        var panel = Panel(root, 0, 0, 0, 0, Color.white);
-        panel.sprite = Sprite.Create(texture, new Rect(0, 0, 128, 64), Center);
-        panel.rectTransform.anchorMin = Vector2.zero;
-        panel.rectTransform.anchorMax = Vector2.one;
-        return panel;
-    }
+        vital = Group(hud, "Life", 0, 0, 0, 0, 4);
+        vital.anchorMin = vital.anchorMax = Vector2.zero;
+        Cut(vital, Torn, -10, -5, 428, 100, Black);
+        Cut(vital, Edge, 32, 31, 312, 31, Red);
+        Cut(vital, Check, -145, -31, 94, 28, Red);
+        life = Meter(vital, 47, 3, 250, 20, Red);
+        dodge = Meter(vital, 21, -19, 211, 8, Gold);
+        Cut(vital, Pointer, 142, -20, 16, 14, Paper);
+        Cut(vital, Pointer, 155, -20, 16, 14, Paper);
+        hpText = Label(vital, "100", -132, 21, 82, Paper, true, 2);
+        Shadow(hpText, 3, -5);
+        var tag = Group(vital, "HP", -48, 35, 0, 0, -4);
+        Cut(tag, Band, 0, 0, 60, 36, Paper);
+        Label(tag, "HP", 0, 1, 28, Black, true);
 
-    Sprite ParryRings()
-    {
-        const int size = 64;
-        var texture = new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
-        for (int y = 0; y < size; y++)
-        for (int x = 0; x < size; x++)
-        {
-            float radius = new Vector2(x - 31.5f, y - 31.5f).magnitude;
-            bool inner = radius < 20;
-            Color line = inner ? pearl : gold;
-            line.a = Mathf.Clamp01(2.5f - Mathf.Abs(radius - (inner ? 13 : 26)));
-            texture.SetPixel(x, y, line);
-        }
-        texture.Apply(true, true);
-        return Sprite.Create(texture, new Rect(0, 0, size, size), Center, 100, 0, SpriteMeshType.FullRect);
-    }
+        weapon = Group(hud, "Weapon", 0, 0, 0, 0, -8);
+        weapon.anchorMin = weapon.anchorMax = Vector2.right;
+        Cut(weapon, Diamond, 7, -6, 139, 137, Red);
+        Cut(weapon, Diamond, 0, 0, 137, 144, Paper);
+        Cut(weapon, Diamond, 0, 0, 123, 128, Black);
+        bowIcon = Cut(weapon, PaperCut.Form.Bow, 0, 0, 78, 78, Gold, -29);
+        swordIcon = Cut(weapon, PaperCut.Form.Blade, 0, 1, 80, 80, Paper, -29);
 
-    // 체스 킹의 선반 가공 단면과 둘레의 각인을 하나의 문장으로 그린다.
-    Sprite KingSeal()
-    {
-        const int size = 336;
-        var seal = new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
-        var pixels = new Color32[size * size];
-        for (int row = 0; row < size; ++row)
-        {
-            float y = (row + .5f) / 3 - 56;
-            float width = y switch
-            {
-                < -37 => 0,
-                < -33 => 23,
-                < -31 => 0,
-                < -24 => 21 - (y + 31) * .8f,
-                < -21 => 16,
-                < -19 => 0,
-                < 4 => 6.5f + .021f * (y - 1) * (y - 1),
-                < 6 => 12,
-                < 8 => 0,
-                < 11 => 8,
-                < 23 => 10 + .55f * (y - 11),
-                < 25 => 0,
-                < 27 => 13,
-                < 32 => 2.5f,
-                < 36 => 8,
-                < 42 => 2.5f,
-                _ => 0
-            };
-            for (int col = 0; col < size; ++col)
-            {
-                float x = (col + .5f) / 3 - 56;
-                float r = Mathf.Sqrt(x * x + y * y);
-                Color color = Color.clear;
-                if (Mathf.Abs(r - 51) < .77f) color = gold;
-                if (Mathf.Abs(r - 47) < .52f) color = brass;
-                if (Mathf.Abs(x) < width)
-                {
-                    float u = x / width;
-                    float shine = Mathf.Clamp01(1 - Mathf.Abs(u + .38f) * .85f);
-                    color = Color.Lerp(brass, pearl, shine);
-                    if (u > .36f && u < .8f && y < 24 && Mathf.Repeat(y + x * .6f, 2.8f) < 1)
-                        color = ink;
-                }
-                pixels[row * size + col] = color;
-            }
-        }
-        seal.SetPixels32(pixels);
-        seal.Apply(true, true);
-        return Sprite.Create(seal, new Rect(0, 0, size, size), Center, 100, 0, SpriteMeshType.FullRect);
-    }
-
-    void Ornament(RectTransform parent)
-    {
-        Panel(parent, 0, 0, 112, 112, Color.white).sprite = KingSeal();
-        for (int s = -1; s <= 1; s += 2)
-        {
-            Panel(parent, s * 130, 0, 149, 1.3f, brass);
-            Panel(parent, s * 96, -5, 65, 1, brass);
-            Panel(parent, s * 56, 0, 6, 6, gold, 45);
-            Panel(parent, s * 205, 0, 5, 5, gold, 45);
-        }
-    }
-
-    void DropShadow(Text label)
-    {
-        var shadow = label.gameObject.AddComponent<Shadow>();
-        shadow.effectColor = new Color32(8, 4, 2, 230);
-        shadow.effectDistance = new Vector2(1, -2);
-    }
-
-    public void Build()
-    {
-        serif = Font.CreateDynamicFontFromOSFont(new[] { "Georgia", "Times New Roman", "serif" }, 100);
-        korean = Font.CreateDynamicFontFromOSFont(new[] { "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", "Arial" }, 32);
-        var canvas = new GameObject("Interface", typeof(Canvas), typeof(CanvasScaler)).GetComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        var scaler = canvas.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920, 1080);
-        scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-
-        menu = Rect(canvas.transform, "Menu", 0, 0, 0, 0);
-        menu.anchorMin = Vector2.zero;
-        menu.anchorMax = Vector2.one;
-        Shade(menu, new Color32(8, 6, 4, 255), true);
-        var left = Rect(menu, "Title", 481, 0, 880, 800);
-        left.anchorMax = left.anchorMin = new Vector2(0, .5f);
-        Ornament(Rect(left, "King", 0, 252, 420, 112));
-        headline = Label(left, "CHECKMATE", 0, 107, 114, pearl, true);
-        DropShadow(headline);
-        subtitle = Label(left, "T H E    T O R M E N T O R", 0, 9, 33, gold, true);
-        DropShadow(subtitle);
-
-        var frame = Panel(left, 0, -168, 326, 76, brass);
-        Panel(frame.transform, 0, 0, 323, 73, ink);
-        button = Panel(frame.transform, 0, 0, 312, 62, gold);
-        Panel(button.transform, 0, 30, 312, 2, pearl);
-        Panel(button.transform, 0, -30, 312, 2, brass);
-        for (int s = -1; s <= 1; s += 2)
-        {
-            Panel(button.transform, 116 * s, 0, 48, 1, brass);
-            Panel(button.transform, 91 * s, 0, 5.5f, 5.5f, brass, 45);
-        }
-        primary = Label(button.transform, "전투 시작", 0, 1, 27, ink, false, 312);
-        primary.fontStyle = FontStyle.Bold;
-        secondary = Label(left, "게임 종료", 0, -259, 24, pearl, false, 312);
-        DropShadow(secondary);
-
-        var hints = Rect(menu, "Controls", 32, 72, 0, 0);
-        hints.anchorMax = hints.anchorMin = Vector2.zero;
-        void Hint(int x, string key, int width, string action)
-        {
-            var trim = Panel(hints, x + width / 2f, 0, width, 38, brass);
-            Panel(trim.transform, 0, 0, width - 2.5f, 35.5f, ink);
-            Label(trim.transform, key, 0, 1, 20, gold);
-            var caption = Label(hints, action, x + width + 12, 1, 21, pearl, false, action.Length * 24);
-            caption.rectTransform.pivot = new Vector2(0, .5f);
-            caption.alignment = TextAnchor.MiddleLeft;
-            DropShadow(caption);
-        }
-        Hint(0, "WASD", 79, "이동");
-        Hint(155, "좌클릭", 76, "공격");
-        Hint(307, "우클릭", 76, "패링");
-        Hint(459, "Shift", 64, "대시");
-        Hint(599, "Space", 78, "점프");
-        Hint(753, "Esc", 54, "일시정지");
-
-        Panel(hints, 164, 61, 32, 32, Color.white).sprite = ParryRings();
-        DropShadow(Label(hints, "기물의 두 원이 겹칠 때 우클릭", 326, 62, 21, pearl));
-        Panel(hints, 494, 61, 6, 6, brass, 45);
-        DropShadow(Label(hints, "충격파는 점프로 피하기", 632, 62, 21, pearl));
-
-        hud = Rect(canvas.transform, "Combat", 0, 0, 0, 0);
-        hud.anchorMin = Vector2.zero;
-        hud.anchorMax = Vector2.one;
-        Shade(hud, new Color32(12, 7, 3, 255), false).color = new Color(1, 1, 1, .56f);
-        injury = Shade(hud, new Color(.88f, .06f, .03f), false);
-        hitTint = Panel(hud, 0, 0, 0, 0, Color.clear);
-        hitTint.rectTransform.anchorMin = Vector2.zero;
-        hitTint.rectTransform.anchorMax = Vector2.one;
-
-        var boss = Rect(hud, "Boss", 0, -89, 940, 80);
-        boss.anchorMax = boss.anchorMin = new Vector2(.5f, 1);
-        DropShadow(Label(boss, "체크메이트의 거신병", 0, 28, 27, pearl, false, 440));
-        Panel(boss, -392, 28, 28, 28, brass, 45);
-        Panel(boss, -392, 28, 25, 25, ink, 45);
-        phase = Label(boss, "I", -392, 28, 21, gold, true, 40);
-        bossCue = Label(boss, "", 330, 28, 23, gold, false, 160);
-        bossCue.alignment = TextAnchor.MiddleRight;
-        bossCue.fontStyle = FontStyle.Bold;
-        DropShadow(bossCue);
-        enemyBar = Bar(boss, 0, -10, 820, 10, red);
-
-        var player = Rect(hud, "Vitals", 261, 98, 400, 108);
-        player.anchorMin = player.anchorMax = Vector2.zero;
-        lifeBar = Bar(player, 0, 0, 360, 15, new Color32(240, 94, 63, 255));
-        dashBar = Bar(player, -70, -29, 220, 7, gold);
-        playerHP = Label(player, "100", -146, 38, 36, pearl, true);
-        DropShadow(playerHP);
-        DropShadow(Label(player, "/  100", -78, 35, 20, pearl, true));
-        DropShadow(Label(player, "대시", 84, -28, 20, pearl));
-
-        Panel(hud, 0, 0, 9, 9, ink, 45);
-        Panel(hud, 0, 0, 6, 6, Color.white, 45);
-        hitMarker = Rect(hud, "Contact", 0, 0, 60, 60);
-        for (int i = 0; i < 4; ++i)
+        reticle = Group(hud, "Aim");
+        Cut(reticle, Reticle, 0, 0, 27, 27, Black);
+        Cut(reticle, Reticle, 0, 0, 23, 23, Paper);
+        hitMarker = Group(reticle, "Contact");
+        for (int i = 0; i < 4; i++)
         {
             float angle = i * 90 + 45;
-            Vector3 p = Quaternion.Euler(0, 0, angle) * Vector3.right * 17;
-            Panel(hitMarker, p.x, p.y, 16, 3.5f, gold, angle);
-        }
-        BuildCinema(canvas.transform);
-    }
-
-    void BuildCinema(Transform canvas)
-    {
-        var frame = Rect(canvas, "Cinema", 0, 0, 0, 0);
-        frame.anchorMin = Vector2.zero;
-        frame.anchorMax = Vector2.one;
-        cinema = frame.gameObject.AddComponent<CanvasGroup>();
-        for (int i = 0; i < 2; i++)
-        {
-            var bar = Panel(frame, 0, 0, 0, 88, Color.black).rectTransform;
-            bar.anchorMin = new Vector2(0, i);
-            bar.anchorMax = new Vector2(1, i);
-            bar.pivot = new Vector2(.5f, i);
-        }
-        var skip = Label(frame, "Space    건너뛰기", -48, 44, 20, new Color32(212, 202, 184, 255), false, 214);
-        skip.rectTransform.anchorMin = skip.rectTransform.anchorMax = Vector2.right;
-        skip.rectTransform.pivot = new Vector2(1, .5f);
-        skip.alignment = TextAnchor.MiddleRight;
-
-        var title = Rect(frame, "Reveal", 0, 0, 760, 120);
-        title.anchorMin = title.anchorMax = new Vector2(.5f, .215f);
-        reveal = title.gameObject.AddComponent<CanvasGroup>();
-        shotTitle = Label(title, "", 0, -13, 52, pearl);
-        shotTitle.fontStyle = FontStyle.Bold;
-        shotCaption = Label(title, "", 0, 43, 21, gold, true);
-        DropShadow(shotTitle);
-        DropShadow(shotCaption);
-        for (int s = -1; s <= 1; s += 2)
-        {
-            Panel(title, s * 222, 42, 132, 2, brass);
-            Panel(title, s * 156, 42, 7, 7, gold, 45);
+            Vector3 p = Quaternion.Euler(0, 0, angle) * Vector3.right * 24;
+            Panel(hitMarker, p.x, p.y, 19, 7, Black, angle);
+            Panel(hitMarker, p.x, p.y, 16, 4, Gold, angle);
         }
     }
 
-    public void Cinematic(float progress, bool phase)
+    void BuildTargets(int pawnDurability)
     {
-        cinema.alpha = Mathf.Clamp01(Mathf.Min(progress, 1 - progress) * 16);
-        float enter = phase ? .36f : .52f;
-        float exit = phase ? .77f : .94f;
-        reveal.alpha = Mathf.SmoothStep(0, 1, Mathf.Min(progress - enter, exit - progress) * 12);
-        float rise = Mathf.SmoothStep(-15, 0, (progress - enter) * 6);
-        ((RectTransform)reveal.transform).anchoredPosition = new Vector2(0, rise);
+        for (int i = 0; i < pawns.Length; i++)
+        {
+            ref var mark = ref pawns[i];
+            mark.root = Group(hud, "Pawn");
+            mark.gauge = Group(mark.root, "Integrity", 0, 0, 0, 0, 4);
+            mark.fill = Meter(mark.gauge, 0, 0, 77, 6, Paper);
+            for (int bar = 1; bar < pawnDurability; ++bar)
+                Panel(mark.gauge, 77f * bar / pawnDurability - 38.5f, 0, 2, 6, Black, -18);
+            var shattered = Group(mark.root, "Shattered", 0, 0, 0, 0, 9);
+            Cut(shattered, Torn, 0, -2, 157, 51, Black);
+            Label(shattered, "BREAK!", 0, 2, 38, Gold, true);
+            mark.shatter = shattered.gameObject;
+        }
+
+        crown = Group(hud, "Crown shot");
+        Cut(crown, Crown, 0, 53, 44, 36, Black);
+        Cut(crown, Crown, 0, 54, 33, 26, Gold);
+        for (int i = -1; i <= 1; i += 2)
+        {
+            Cut(crown, PaperCut.Form.Pointer, i * 48, 0, 26, 41, Black, i > 0 ? 180 : 0);
+            Cut(crown, PaperCut.Form.Pointer, i * 48, 0, 18, 26, Gold, i > 0 ? 180 : 0);
+        }
+        king = Group(hud, "Exposed king");
+        Cut(king, Diamond, 0, 0, 61, 63, Black);
+        Cut(king, Crown, 0, 2, 37, 29, Gold);
+        Cut(king, PaperCut.Form.Pointer, 0, -37, 20, 36, Black, -90);
+        Cut(king, PaperCut.Form.Pointer, 0, -37, 14, 25, Gold, -90);
+
+        alert = Group(hud, "Rebound", 0, -128, 0, 0, -8);
+        Cut(alert, Torn, 0, 1, 185, 61, Black);
+        Cut(alert, Band, 0, 0, 146, 54, Red);
+        for (int i = -1; i <= 1; i += 2)
+            Cut(alert, PaperCut.Form.Pointer, i * 92, -2, 36, 50, Paper, i > 0 ? 180 : 0);
+        Label(alert, "!", 0, 2, 56, Paper, true);
     }
 
-    Image Bar(Transform root, float x, float y, float width, float height, Color color)
+    void BuildArmWarning()
     {
-        var trim = Panel(root, x, y, width + 10, height + 10, brass);
-        Panel(trim.transform, 0, 0, width + 7, height + 7, ink);
-        var fill = Panel(trim.transform, -width / 2, 0, width, height, color);
-        fill.rectTransform.pivot = new Vector2(0, .5f);
-        Panel(fill.transform, 0, height * .5f - 1, width, 2, new Color(1, 1, 1, .21f));
-        for (int s = -1; s <= 1; s += 2)
+        armWarning = Group(hud, "Arm warning");
+        Cut(armWarning, Diamond, -4, -4, 124, 145, Black, 10);
+        Cut(armWarning, Diamond, 0, 0, 115, 136, Paper, 10);
+        armBadge = Cut(armWarning, Diamond, 0, 0, 99, 117, Red, 10);
+        armBang = Label(armWarning, "!", 1, 5, 78, Paper, true, 9);
+        Shadow(armBang, 3, -3);
+        armPointer = Group(armWarning, "Direction");
+        Cut(armPointer, Pointer, 0, -76, 32, 47, Black, -89);
+        Cut(armPointer, Pointer, 0, -74, 24, 34, Gold, -89);
+        for (int i = 0; i < armTicks.Length; i++)
         {
-            var tip = Panel(trim.transform, s * (width / 2 + 6), 0, height + 2, height + 2, gold, 45);
-            Panel(tip.transform, 0, 0, height - 3, height - 3, ink);
+            Cut(armWarning, Band, 61, 22 - 19 * i, 35, 18, Black, 11);
+            armTicks[i] = Cut(armWarning, Band, 61, 22 - 19 * i, 27, 10, Gold, 11);
         }
-        return fill;
+        armWarning.gameObject.SetActive(false);
+    }
+
+    /// <summary>공격할 주먹을 따라가며 세 칸을 채우고, 휘두르거나 내려찍기 직전에 표식을 닫는다.</summary>
+    void ShowArmWarning(Tormentor boss, Camera view)
+    {
+        var (point, progress) = boss.ArmCue;
+        armWarning.gameObject.SetActive(progress > 0);
+        if (progress <= 0) return;
+
+        // 주먹이 카메라 옆을 지나도 화면 좌우가 뒤집히지 않도록 투영할 깊이만 제한한다.
+        Vector3 local = view.transform.InverseTransformPoint(point);
+        local.z = Max(view.nearClipPlane, local.z);
+        Vector2 screen = view.WorldToViewportPoint(view.transform.TransformPoint(local));
+        Vector2 fist = Vector2.Scale(hud.rect.size, screen - Middle);
+        Vector2 pos = fist + Vector2.up * Lerp(181, 151, progress);
+        Vector2 limit = hud.rect.size * .5f - new Vector2(110, 120);
+        pos /= Max(1, Max(Abs(pos.x) / limit.x, Abs(pos.y) / limit.y));
+        pos.y = Min(pos.y, limit.y - 104 * InverseLerp(630, 520, Abs(pos.x)));
+        if (Abs(pos.x) < 96 && Abs(pos.y) < 100) pos.y = 106;
+        armWarning.anchoredPosition = pos;
+        armPointer.localRotation = Quaternion.Euler(0, 0, Vector2.SignedAngle(Vector2.down, fist - pos));
+
+        float scale = SmoothStep(0, 1, progress / .17f) * SmoothStep(0, 1, (1 - progress) / .08f);
+        armWarning.localScale = Vector3.one * scale * (.88f + .26f * progress + .15f * Sin(PI * InverseLerp(.74f, .99f, progress)));
+        int lit = FloorToInt(progress * 3.5f);
+        for (int i = 0; i < armTicks.Length; i++)
+            armTicks[i].color = i < lit ? Gold : new Color(.23f, .18f, .16f);
+        bool ready = lit == armTicks.Length;
+        armBadge.color = ready ? Gold : Red;
+        armBang.color = ready ? Black : Paper;
+    }
+
+    void BuildCinema(RectTransform canvas)
+    {
+        var film = Full(canvas, "Cinema");
+        cinema = film.gameObject.AddComponent<CanvasGroup>();
+        upper = Panel(film, 0, 0, 0, 85, Black).rectTransform;
+        lower = Panel(film, 0, 0, 0, 85, Black).rectTransform;
+        upper.anchorMin = Vector2.up;
+        upper.anchorMax = Vector2.one;
+        upper.pivot = new Vector2(.5f, 1);
+        lower.anchorMin = Vector2.zero;
+        lower.anchorMax = Vector2.right;
+        lower.pivot = new Vector2(.5f, 0);
+        banner = Group(film, "Reveal", 0, 0, 0, 0, 5);
+        banner.anchorMin = banner.anchorMax = Vector2.zero;
+        reveal = banner.gameObject.AddComponent<CanvasGroup>();
+        Cut(banner, Torn, 0, 0, 800, 136, Black);
+        Cut(banner, Edge, 22, -58, 770, 32, Red);
+        Cut(banner, Check, 193, 56, 216, 36, Paper);
+        Cut(banner, Band, -132, 55, 335, 48, Red);
+        shotTitle = Label(banner, "체크메이트의 거신병", -34, -5, 54, Paper);
+        shotCaption = Label(banner, "THE TORMENTOR", -133, 57, 33, Paper, true);
+    }
+
+    void BuildPause(Transform canvas, CombatAudio sound)
+    {
+        var layer = Full(canvas, "Pause");
+        pause = layer.gameObject.AddComponent<CanvasGroup>();
+        var dim = Full(layer, "Dim").gameObject.AddComponent<Image>();
+        dim.color = new Color(.024f, .018f, .04f, .62f);
+        dim.raycastTarget = false;
+        pauseSheet = Group(layer, "Intermission");
+        var stripe = Group(pauseSheet, "Backdrop", -895, 0, 0, 0, -18);
+        Panel(stripe, 0, 0, 1600, 3300, Red);
+        Panel(stripe, -160, 0, 1794, 3290, Black);
+        Panel(stripe, 821, 0, 13, 3280, Paper);
+        Cut(stripe, Check, 771, 0, 3180, 48, Black, 90);
+        Cut(pauseSheet, Edge, 9, 138, 855, 68, Gold, 4);
+        Cut(pauseSheet, Torn, -3, 211, 782, 218, Red, 7);
+        pauseTitle = Headline(pauseSheet, "PAUSE", -13, 237, 637, 174, Paper, 8);
+        Cut(pauseSheet, Check, -199, 118, 257, 34, Paper, 5);
+        options = new CutMenu(Group(pauseSheet, "Options", -77, 8), sound, "계속하기", "다시 도전", "메인으로");
     }
 
     public void Show(Duel.State state)
     {
-        bool cutscene = state is Duel.State.Intro or Duel.State.Phase;
-        hud.gameObject.SetActive(state == Duel.State.Fighting);
-        menu.gameObject.SetActive(!cutscene && state != Duel.State.Fighting && state != Duel.State.Ending);
-        cinema.gameObject.SetActive(cutscene);
-        if (cutscene)
+        current = state;
+        bool film = state is Duel.State.Intro or Duel.State.Phase;
+        cinema.gameObject.SetActive(film);
+        if (film)
         {
             bool roar = state == Duel.State.Phase;
-            shotTitle.text = roar ? "포효" : "체크메이트의 거신병";
-            shotCaption.text = roar ? "P H A S E    II" : "T H E    T O R M E N T O R";
+            shotTitle.text = roar ? "거신병의 포효" : "체크메이트의 거신병";
+            shotCaption.text = roar ? "P H A S E   II" : "THE TORMENTOR";
             Cinematic(0, roar);
         }
-        if (!menu.gameObject.activeSelf) return;
-        bool title = state == Duel.State.Title;
-        headline.text = state switch
+        if (state == Duel.State.Paused) options.Reset();
+        Animate(0, false);
+    }
+
+    public void Cinematic(float progress, bool phaseTwo)
+    {
+        float letterbox = SmoothStep(0, 1, Min(progress, 1 - progress) * 16);
+        upper.anchoredPosition = Vector2.up * (1 - letterbox) * 90;
+        lower.anchoredPosition = Vector2.down * (1 - letterbox) * 90;
+        float start = phaseTwo ? .36f : .54f;
+        float end = phaseTwo ? .79f : .94f;
+        float show = SmoothStep(0, 1, Min(progress - start, end - progress) * 13);
+        reveal.alpha = show;
+        banner.anchoredPosition = new Vector2(417 - (1 - show) * 684, 214);
+    }
+
+    public int PauseChoice() => options.Read();
+
+    public void Animate(float dt, bool leaving)
+    {
+        hudTime = MoveTowards(hudTime, current == Duel.State.Fighting && !leaving ? 1 : 0, dt * 4.8f);
+        float t = SmoothStep(0, 1, hudTime);
+        hud.gameObject.SetActive(hudTime > 0);
+        hudGroup.alpha = t;
+        bossPanel.anchoredPosition = new Vector2(0, Lerp(56, -92, t));
+        vital.anchoredPosition = new Vector2(Lerp(-254, 244, t), 90);
+        weapon.anchoredPosition = new Vector2(Lerp(115, -114, t), 111);
+
+        pauseTime = MoveTowards(pauseTime, current == Duel.State.Paused && !leaving ? 1 : 0, dt * 3.6f);
+        pause.gameObject.SetActive(pauseTime > 0);
+        if (pauseTime <= 0) return;
+        float slide = 1 - Pow(1 - pauseTime, 3);
+        pause.alpha = slide;
+        pauseSheet.anchoredPosition = new Vector2(Lerp(-1510, -538, slide), 0);
+        float pop = Ink.Pop(pauseTime);
+        pauseTitle.localScale = Vector3.one * pop;
+        pauseTitle.localRotation = Quaternion.Euler(0, 0, 8 + (1 - pop) * 19 + 1.3f * Sin(3 * Time.unscaledTime));
+        options.Draw(pauseTime);
+    }
+
+    /// <summary>조준점을 가리지 않도록 폰 내구도와 노출된 킹의 표식을 배치한다.</summary>
+    void TrackTargets(Tormentor boss, Camera view, bool bow, bool exposed)
+    {
+        Vector2 size = hud.rect.size;
+        for (int i = 0; i < pawns.Length; i++)
         {
-            Duel.State.Victory => "VICTORY",
-            Duel.State.Defeat => "DEFEAT",
-            Duel.State.Paused => "PAUSED",
-            _ => "CHECKMATE"
-        };
-        subtitle.text = title ? "T H E    T O R M E N T O R" : "C H E C K M A T E";
-        primary.text = title ? "전투 시작" : state == Duel.State.Paused ? "계속하기" : "다시 도전";
-        secondary.text = title ? "게임 종료" : "타이틀로";
+            ref var mark = ref pawns[i];
+            float hp = boss.Integrity(i);
+            float flash = boss.PawnFlash(i);
+            bool broken = hp <= 0;
+            if (broken && !mark.broken) mark.brokenAt = boss.PawnPoint(i);
+            mark.broken = broken;
+            Vector3 point = broken ? mark.brokenAt + Vector3.up * (1.85f - flash)
+                : boss.PawnPoint(i) + Vector3.up * (bow ? 1.84f : .8f);
+            var screen = view.WorldToViewportPoint(point);
+            bool visible = broken ? flash > 0 : !exposed && (bow ? screen.z > 4 : screen.z < 6);
+            visible &= screen.z > 0 && screen.x > .03f && screen.x < .97f && screen.y > .1f && screen.y < .82f;
+            mark.root.gameObject.SetActive(visible);
+            if (!visible) continue;
+
+            var pos = Vector2.Scale(size, (Vector2)screen - Middle);
+            // 정면에서 앞뒤 폰이 겹치거나 조준점과 맞닿으면 표시만 위로 띄운다.
+            if (Mathf.Abs(pos.x) < 54 && Mathf.Abs(pos.y) < 56) pos.y = 58;
+            for (int j = 0; j < i; j++)
+            {
+                var other = pawns[j].root;
+                if (!other.gameObject.activeSelf) continue;
+                var gap = pos - other.anchoredPosition;
+                if (Mathf.Abs(gap.x) < 76 && Mathf.Abs(gap.y) < 22) pos.y = other.anchoredPosition.y + 26;
+            }
+            mark.root.anchoredPosition = pos;
+            mark.gauge.gameObject.SetActive(!broken);
+            mark.shatter.SetActive(broken);
+            if (broken)
+            {
+                mark.shatter.transform.localScale = Vector3.one * Min(1, flash * 5);
+                continue;
+            }
+
+            float scale = Mathf.Clamp(18 / screen.z, .68f, 1) + flash * .24f;
+            mark.gauge.localScale = Vector3.one * scale;
+            mark.fill.localScale = new Vector3(hp, 1, 1);
+            mark.fill.GetComponent<PaperCut>().color = Color.Lerp(hp < 1 ? Gold : Paper, Color.white, flash);
+        }
+
+        var pointOnKing = view.WorldToViewportPoint(boss.KingPoint);
+        bool showKing = exposed && pointOnKing.z > 1 && pointOnKing.x > .03f && pointOnKing.x < .97f && pointOnKing.y > .04f && pointOnKing.y < .73f;
+        king.gameObject.SetActive(showKing);
+        if (!showKing) return;
+        var marker = Vector2.Scale(size, (Vector2)pointOnKing - Middle) + Vector2.up * 86;
+        if (Mathf.Abs(marker.x) < 55 && Mathf.Abs(marker.y) < 68) marker.y = 68;
+        king.anchoredPosition = marker;
     }
 
-    public int Hover(Vector2 cursor)
+    void ShowCrown(Tormentor boss, Camera view, bool bow)
     {
-        bool first = RectTransformUtility.RectangleContainsScreenPoint(button.rectTransform, cursor);
-        bool second = RectTransformUtility.RectangleContainsScreenPoint(secondary.rectTransform, cursor);
-        float fade = 1 - Mathf.Exp(-20 * Time.unscaledDeltaTime);
-        button.color = Color.Lerp(button.color, first ? pearl : gold, fade);
-        secondary.color = Color.Lerp(secondary.color, second ? gold : pearl, fade);
-        return first ? 1 : second ? 2 : 0;
+        var pos = view.WorldToViewportPoint(boss.CrownPoint);
+        bool open = bow && boss.CrownOpen && pos.z > 0 && pos.x > .03f && pos.x < .97f && pos.y > .06f;
+        crown.gameObject.SetActive(open);
+        if (!open)
+        {
+            crownTime = 0;
+            return;
+        }
+
+        // 왕관이 위쪽 시야 밖으로 벗어나면 화면 끝에서 방향만 알려 준다.
+        crownTime += Time.unscaledDeltaTime;
+        bool above = pos.y > .83f;
+        pos.y = Min(pos.y, .83f);
+        crown.anchoredPosition = Vector2.Scale(hud.rect.size, (Vector2)pos - Middle);
+        crown.localScale = Vector3.one * (above ? .63f : 1 + .42f * Exp(-16 * crownTime) + .07f * Sin(15 * crownTime));
     }
 
-    public void UpdateCombat(int hp, float enemy, float dash, float hurt, float hit,
-        bool enraged, bool counter, bool transitioning)
+    public void UpdateCombat(int hp, Tormentor boss, float dash, float hurt, float hit, bool bow, Camera view)
     {
-        void ScaleBar(Image bar, float level) => bar.rectTransform.localScale = new Vector3(level, 1, 1);
-        ScaleBar(lifeBar, hp / 100f);
-        ScaleBar(enemyBar, enemy);
-        ScaleBar(dashBar, dash);
-        bool secondPhase = enraged || transitioning;
-        phase.text = secondPhase ? "II" : "I";
-        enemyBar.color = secondPhase ? crimson : red;
-        bossCue.text = transitioning ? "포효" : counter ? "킹 노출" : "";
-        bossCue.color = transitioning ? pearl : gold;
+        if (lastHP < 0) delayedLife = boss.Health;
         if (lastHP != hp)
         {
             lastHP = hp;
-            playerHP.text = hp.ToString();
+            hpText.text = hp.ToString();
+            hpText.color = hp <= 30 ? Red : Paper;
+            life.localScale = new Vector3(hp / 100f, 1, 1);
         }
-        injury.color = new Color(1, 1, 1, hurt * .92f);
-        hitTint.color = new Color(1, .92f, .68f, hit * .065f);
-        hitMarker.gameObject.SetActive(hit > .05f);
-    }
+        dodge.localScale = new Vector3(dash, 1, 1);
+        enemy.localScale = new Vector3(boss.Health, 1, 1);
+        delayedLife = MoveTowards(delayedLife, boss.Health, Time.unscaledDeltaTime * .12f);
+        damageTrail.localScale = new Vector3(delayedLife, 1, 1);
+        guard.gameObject.SetActive(boss.Enraged);
+        phase.text = boss.Enraged ? "PHASE  II" : "PHASE  I";
+        phase.color = boss.Enraged ? Gold : Paper;
+        for (int i = 0; i < brokenPawns.Length; i++) brokenPawns[i].color = i < boss.Broken ? Red : Paper;
 
-    int lastHP;
+        bool exposed = boss.Fallen || boss.Counter;
+        float warn = boss.WakeWarning;
+        opening.gameObject.SetActive(exposed);
+        if (exposed)
+        {
+            edge.color = warn > 0 ? Red : Gold;
+            status.color = warn > 0 ? Paper : Black;
+            status.text = warn > 0 ? "반격" : boss.Fallen ? "그로기" : "킹 노출";
+            openingTime.localScale = new Vector3(boss.Opening, 1, 1);
+        }
+        alert.gameObject.SetActive(warn > 0);
+        if (warn > 0) alert.localScale = Vector3.one * (.78f + .2f * Abs(Sin(warn * PI * 3)) + .22f * warn);
+        bowIcon.gameObject.SetActive(bow);
+        swordIcon.gameObject.SetActive(!bow);
+        TrackTargets(boss, view, bow, exposed);
+        ShowCrown(boss, view, bow);
+        ShowArmWarning(boss, view);
+        injury.color = new Color(.78f, .03f, .08f, hurt * .09f);
+        hitTint.color = new Color(1, .92f, .64f, hit * .055f);
+        hitMarker.gameObject.SetActive(hit > .05f);
+        hitMarker.localScale = Vector3.one * (.86f + .32f * hit);
+    }
 }

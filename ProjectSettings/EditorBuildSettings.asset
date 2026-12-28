@@ -6,8 +6,14 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
+    path: Assets/Scenes/Main.unity
+    guid: 055c8d32a39d68840b85887f6fa421a0
+  - enabled: 1
     path: Assets/Scenes/Checkmate.unity
     guid: 0245529ddec27104893c2ccfec1da6b8
+  - enabled: 1
+    path: Assets/Scenes/Result.unity
+    guid: 0f4e15edc126f2a45bee7516a05741a3
   - enabled: 0
     path: Assets/Scenes/SampleScene.unity
     guid: 99c9720ab356a0642a771bea13969a05

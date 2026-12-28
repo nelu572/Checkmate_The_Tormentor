@@ -1,5 +1,9 @@
 Shader "Checkmate/Board"
 {
+    Properties
+    {
+        [HideInInspector] _PlayerLimit ("Player limit", Float) = 23.5
+    }
     SubShader
     {
         Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" }
@@ -14,6 +18,10 @@ Shader "Checkmate/Board"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RealtimeLights.hlsl"
+
+            CBUFFER_START(UnityPerMaterial)
+                float _PlayerLimit;
+            CBUFFER_END
 
             struct Varyings
             {
@@ -71,7 +79,8 @@ Shader "Checkmate/Board"
                 float2 p = i.world.xz;
                 float2 cell = floor(p / 6);
                 float lightSquare = 2 * frac((cell.x + cell.y) * .5);
-                float outside = max(abs(p.x), abs(p.y)) - 24;
+                float radius = max(abs(p.x), abs(p.y));
+                float outside = radius - 24;
                 float seed = Rand2(cell + 11);
                 float2 uv = p.yx;
                 if (outside > 0)
@@ -110,6 +119,22 @@ Shader "Checkmate/Board"
                 float pool = 1 - .62 * smoothstep(12, 34, length(p - float2(1, 2)));
                 float3 color = (stain * lit + spec) * pool;
                 color += brass * float3(.2, .097, .02);
+
+                // 이동 한계에 금선을 두르고 발밑에 가까워진 구간만 체크 무늬가 밝아진다.
+                float edge = radius - _PlayerLimit;
+                if (edge > -.25 && outside < .1)
+                {
+                    float2 offset = p - _WorldSpaceCameraPos.xz;
+                    float close = 1 - smoothstep(4, 36, dot(offset, offset));
+                    float goldLine = 1 - smoothstep(.055 - aa * .5, .055 + aa * .5, abs(edge));
+                    float2 tile = floor(p * 4);
+                    float check = 2 * frac((tile.x + tile.y) * .5);
+                    float bandMask = smoothstep(.04, .065 + aa, edge) * (1 - smoothstep(-.035 - aa, 0, outside));
+                    float3 gold = float3(1, .58, .105) * grain;
+                    float3 border = float3(.027, .012, .008) * grain + spec * .3;
+                    color = lerp(color, border + gold * check * close * .78, bandMask);
+                    color = lerp(color, gold * (.55 + close), goldLine);
+                }
                 return half4(color, 1);
             }
             ENDHLSL

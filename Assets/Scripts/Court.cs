@@ -4,6 +4,11 @@ using UnityEngine.Rendering;
 /// <summary>체스판과 주변의 기물, 실내 조명을 구성한다.</summary>
 public sealed class Court : MonoBehaviour
 {
+    public const float PlayerLimit = 23.5f;
+
+    public static Vector3 ClampPlayer(Vector3 p) =>
+        new(Mathf.Clamp(p.x, -PlayerLimit, PlayerLimit), 0, Mathf.Clamp(p.z, -PlayerLimit, PlayerLimit));
+
     public void Build(Shader sky)
     {
         RenderSettings.skybox = new Material(sky);
@@ -33,6 +38,7 @@ public sealed class Court : MonoBehaviour
             new(-edge, 0, -edge), new(-edge, 0, edge), new(edge, 0, edge), new(edge, 0, -edge)
         };
         var veneer = new Material(Resources.Load<Shader>("Board"));
+        veneer.SetFloat("_PlayerLimit", PlayerLimit);
         Forge.MeshPart(transform, "Inlaid veneer", corners, new[] { 0, 1, 2, 0, 2, 3 }, veneer);
         Forge.Box(transform, new(0, -.65f, 0), new(edge * 2, 1.28f, edge * 2), Forge.Mat("29160F"));
         Forge.Box(transform, new(0, -2, 0), new(175, 1.42f, 175), Forge.Mat("100F10", 0, .19f));
@@ -48,6 +54,23 @@ public sealed class Court : MonoBehaviour
         Piece("pawn", 14, 12, -54, ebony);
         Piece("king", 25, -34, -42, ebony);
         Piece("bishop", 19, -52, 0, walnut);
+    }
+
+    /// <summary>이동 한계에 바짝 붙어도 보이도록 체크무늬를 바닥 금선 바깥에 세운다.</summary>
+    public GameObject BuildBoundary()
+    {
+        const float edge = PlayerLimit + .5f;
+        var root = Forge.Group(transform, "Court boundary", Vector3.zero);
+        var material = new Material(Resources.Load<Shader>("CourtBoundary"));
+        material.SetFloat("_PlayerLimit", PlayerLimit);
+        Vector3[] vertices = {
+            new(-edge, 0, edge), new(-edge, 4, edge), new(edge, 4, edge), new(edge, 0, edge)
+        };
+        var side = Forge.MeshPart(root, "Checker veil", vertices, new[] { 0, 1, 2, 0, 2, 3 }, material);
+        side.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
+        for (int i = 1; i < 4; i++)
+            Instantiate(side, root, false).localRotation = Quaternion.Euler(0, 90 * i, 0);
+        return root.gameObject;
     }
 
     void Piece(string piece, float height, float x, float z, Material material)

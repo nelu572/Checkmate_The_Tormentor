@@ -5,6 +5,9 @@ Shader "Checkmate/TurnedWood"
         _BaseColor("Wood", Color) = (1,.76,.48,1)
         _Gloss("Varnish", Range(0,1)) = .53
         _UseUV("Use mesh UV", Float) = 0
+        [HideInInspector] _PawnDamage("Pawn damage", Vector) = (0,0,0,0)
+        [HideInInspector] _PawnFlash("Pawn flash", Vector) = (0,0,0,0)
+        [HideInInspector] _CrownLight("Crown light", Float) = 0
         [HideInInspector] _Cull("Cull", Float) = 2
     }
 
@@ -27,6 +30,9 @@ Shader "Checkmate/TurnedWood"
                 half4 _BaseColor;
                 half _Gloss;
                 float _UseUV;
+                float4 _PawnDamage;
+                float4 _PawnFlash;
+                float _CrownLight;
             CBUFFER_END
 
             struct Varyings
@@ -37,9 +43,13 @@ Shader "Checkmate/TurnedWood"
                 half3 normal : TEXCOORD2;
                 half fog : TEXCOORD3;
                 float vertical : TEXCOORD4;
+                float4 pawn : TEXCOORD5;
+                half flash : TEXCOORD6;
+                half crown : TEXCOORD7;
             };
 
-            Varyings Vert(float4 positionOS : POSITION, float3 normalOS : NORMAL, float2 uv : TEXCOORD0)
+            Varyings Vert(float4 positionOS : POSITION, float3 normalOS : NORMAL, float2 uv : TEXCOORD0,
+                float4 piece : TEXCOORD3)
             {
                 Varyings o;
                 // 스키닝된 기물의 나뭇결은 메시의 UV에 고정한다.
@@ -49,6 +59,15 @@ Shader "Checkmate/TurnedWood"
                 o.normal = TransformObjectToWorldNormal(normalOS);
                 o.fog = ComputeFogFactor(o.clip.z);
                 o.vertical = _UseUV > .5 ? 0 : normalOS.y;
+                o.pawn = 0;
+                o.flash = 0;
+                o.crown = piece.x < 0 ? piece.y * _CrownLight : 0;
+                if (piece.x >= 1 && piece.x <= 4)
+                {
+                    int index = (int)piece.x - 1;
+                    o.pawn = float4(piece.yzw, _PawnDamage[index]);
+                    o.flash = _PawnFlash[index];
+                }
                 return o;
             }
 
@@ -65,6 +84,23 @@ Shader "Checkmate/TurnedWood"
                 float2 a = smoothstep(0, 1, frac(p));
                 return lerp(lerp(Hash(q), Hash(q + float2(1,0)), a.x),
                     lerp(Hash(q + float2(0,1)), Hash(q + 1), a.x), a.y);
+            }
+
+            // 폰의 목에서 갈라진 결이 손상도에 따라 위아래로 번진다.
+            half3 Fracture(half3 wood, float3 p, float damage)
+            {
+                float turn = atan2(p.z, p.x) * (6 / TWO_PI);
+                float h = p.y;
+                float grain = turn + .65 * Noise(float2(5, h * 3.9)) + .19 * Noise(float2(2, h * 16));
+                float seam = frac(grain + .5) - .5;
+                float branch = abs(seam - .54 * (frac(h * 1.35 + .25 * floor(grain + .5)) - .5));
+                float cut = min(abs(seam), branch * 1.6 + .017);
+                float extent = .32 + 1.75 * damage + .28 * Noise(p.xz * 4);
+                float mask = 1 - smoothstep(extent - .23, extent, abs(h - 1.45));
+                float edge = mask * (1 - smoothstep(.055, .10, cut));
+                float core = mask * (1 - smoothstep(.012, .041, cut));
+                half3 charred = wood * lerp(half3(.80,.48,.29), half3(.49,.19,.10), damage);
+                return lerp(charred, half3(.034,.008,.003), edge) + core * half3(2.8, .82, .11);
             }
 
             half4 Frag(Varyings input) : SV_Target
@@ -111,6 +147,10 @@ Shader "Checkmate/TurnedWood"
                 float rim = pow(1 - nv, 2) * saturate(dot(n,normalize(float3(1,.6,.2))));
                 color += half3(1,.61,.24) * (fresnel * amber * 1.28 + rim * .44) * gloss;
                 color += half3(.74,.85,1) * softbox * fresnel * gloss * 2.1;
+                if (input.pawn.w > 0)
+                    color = Fracture(color, input.pawn.xyz, input.pawn.w);
+                color += input.flash * input.flash * half3(3.6, 2.4, 1.25);
+                color += input.crown * half3(2.3, 1.02, .065) * (.68 + rim + .17 * sin(_Time.y * 14));
                 return half4(MixFog(color, input.fog), 1);
             }
             ENDHLSL

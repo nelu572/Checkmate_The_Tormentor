@@ -2,13 +2,15 @@ using System.Collections.Generic;
 using UnityEngine;
 using static UnityEngine.Mathf;
 
-/// <summary>거신병 v10의 FBX 클립과 실제 피격 부위를 연결하는 리그이다.</summary>
+/// <summary>거신병의 FBX 클립과 실제 피격 부위를 연결하는 리그이다.</summary>
 public sealed class TormentorRig : MonoBehaviour
 {
     public enum Motion
     {
         Idle, Walk, Slam, Sweep, Stomp, Jump, Dash, DashBrake, PhaseRoar, RageIdle,
-        Combo, ArmClub, PawnOrbit, KingDrop, StompBarrage, Stagger, StaggerRecover
+        Combo, ArmClub, PawnOrbit, KingDrop, StompBarrage, Stagger, StaggerRecover,
+        BreakFront, BreakLeft, BreakRight, BreakFrontLRearR, BreakFrontRRearL, BreakBrace,
+        WakeHammer, WakeSweepL, WakeSweepR, WakeVaultL, WakeVaultR, WakeBrace
     }
 
     public const float Fps = 60;
@@ -21,24 +23,43 @@ public sealed class TormentorRig : MonoBehaviour
     Motion previous;
     float blendStart;
     bool fallen, blending;
+    SkinnedMeshRenderer skin;
+    readonly Transform[] footSurfaces = new Transform[4];
+    readonly MeshRenderer[] footShadows = new MeshRenderer[4];
+    MaterialPropertyBlock wear;
+    Vector4 damage, flashes;
+    bool lit;
 
     // 배열 순서는 앞 오른발, 앞 왼발, 뒤 오른발, 뒤 왼발이다.
     public Transform[] Feet { get; private set; }
+    internal Transform[] Bones => bones;
     public Transform LeftHand { get; private set; }
     public Transform RightHand { get; private set; }
     public Transform Head { get; private set; }
     public Vector3 LandingCenter { get; private set; }
 
-    public void Build()
+    void LoadClips(string asset)
     {
-        model = Instantiate(Resources.Load<GameObject>(Asset), transform, false);
-        foreach (var clip in Resources.LoadAll<AnimationClip>(Asset))
+        foreach (var clip in Resources.LoadAll<AnimationClip>(asset))
         {
             string name = clip.name.Substring(clip.name.LastIndexOf('|') + 1);
             if (System.Enum.TryParse(name, out Motion motion)) clips[motion] = clip;
         }
+    }
 
-        var skin = model.GetComponentInChildren<SkinnedMeshRenderer>();
+    public void SetStagger(Motion fall, Motion rise)
+    {
+        clips[Motion.Stagger] = clips[fall];
+        clips[Motion.StaggerRecover] = clips[rise];
+    }
+
+    public void Build()
+    {
+        model = Forge.CreateAnimatedModel(Asset, transform);
+        LoadClips(Asset);
+        LoadClips("TormentorWake");
+
+        skin = model.GetComponentInChildren<SkinnedMeshRenderer>();
         root = skin.rootBone;
         bones = root.GetComponentsInChildren<Transform>();
         poses = new Pose[bones.Length];
@@ -47,6 +68,7 @@ public sealed class TormentorRig : MonoBehaviour
         LeftHand = Bone("Forearm.L");
         RightHand = Bone("Forearm.R");
         Head = Bone("King");
+        MarkTargets();
 
         // 회전하는 폰과 공중으로 솟는 킹도 기본 자세의 경계 밖에서 그려지도록 한다.
         skin.localBounds = new Bounds(new Vector3(0, 0, 9), new Vector3(34, 34, 30));
@@ -61,6 +83,65 @@ public sealed class TormentorRig : MonoBehaviour
         BuildShadows();
     }
 
+    /// <summary>원본 메시를 보존하면서 각 폰의 균열과 킹의 약점이 붙을 정점을 표시한다.</summary>
+    void MarkTargets()
+    {
+        var shell = Instantiate(skin.sharedMesh);
+        var joints = skin.bones;
+        var owners = System.Array.ConvertAll(joints, bone => System.Array.IndexOf(Feet, bone));
+        var bind = shell.bindposes;
+        var weights = shell.boneWeights;
+        var vertices = shell.vertices;
+        // 첫 값이 1~4면 폰의 로컬 좌표, -1이면 왕관의 발광 강도다.
+        var targets = new Vector4[vertices.Length];
+        for (int i = 0; i < vertices.Length; i++)
+        {
+            int bone = weights[i].boneIndex0;
+            int index = owners[bone];
+            var p = bind[bone].MultiplyPoint3x4(vertices[i]);
+            if (index >= 0) targets[i] = new Vector4(index + 1, p.x, p.y, p.z);
+            else if (joints[bone] == Head) targets[i] = new Vector4(-1, InverseLerp(3.1f, 3.7f, p.y), 0, 0);
+            else if (joints[bone].parent == Head) targets[i] = new Vector4(-1, 1, 0, 0);
+        }
+        shell.SetUVs(3, targets);
+        skin.sharedMesh = shell;
+
+        // 각 폰은 한 본에만 묶여 있다. 렌더링용 자식만 접으면 본과 피격 위치는 계속 움직인다.
+        for (int i = 0; i < Feet.Length; i++)
+        {
+            footSurfaces[i] = Forge.Group(Feet[i], "Pawn surface", Vector3.zero);
+            joints[System.Array.IndexOf(joints, Feet[i])] = footSurfaces[i];
+        }
+        skin.bones = joints;
+        wear = new MaterialPropertyBlock();
+    }
+
+    public void LightCrown(bool open)
+    {
+        if (lit == open) return;
+        lit = open;
+        wear.SetFloat("_CrownLight", open ? 1 : 0);
+        skin.SetPropertyBlock(wear);
+    }
+
+    /// <summary>피격된 폰의 균열과 섬광을 갱신하고, 파괴와 복구 때만 표면과 그림자를 함께 바꾼다.</summary>
+    public void PawnState(int index, float integrity, float flash)
+    {
+        float loss = 1 - Clamp01(integrity);
+        if (damage[index] == loss && flashes[index] == flash) return;
+        bool wasBroken = damage[index] == 1;
+        damage[index] = loss;
+        flashes[index] = flash;
+        wear.SetVector("_PawnDamage", damage);
+        wear.SetVector("_PawnFlash", flashes);
+        skin.SetPropertyBlock(wear);
+
+        bool broken = loss == 1;
+        if (wasBroken == broken) return;
+        footShadows[index].enabled = !broken;
+        footSurfaces[index].localScale = broken ? Vector3.zero : Vector3.one;
+    }
+
     void BuildShadows()
     {
         var shade = new Material(Resources.Load<Shader>("ContactShadow"));
@@ -70,7 +151,7 @@ public sealed class TormentorRig : MonoBehaviour
             vertices = new Vector3[] { new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1), new(1, 0, -1) },
             triangles = new[] { 0, 1, 2, 0, 2, 3 }
         };
-        void Contact(Transform part, float y, float radius)
+        MeshRenderer Contact(Transform part, float y, float radius)
         {
             var shadow = Forge.Group(part, "Contact", Vector3.up * y);
             shadow.localScale = Vector3.one * radius;
@@ -78,8 +159,10 @@ public sealed class TormentorRig : MonoBehaviour
             var renderer = shadow.gameObject.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = shade;
             renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return renderer;
         }
-        foreach (var foot in Feet) Contact(foot, 3.06f, 2.15f);
+        for (int i = 0; i < Feet.Length; i++)
+            footShadows[i] = Contact(Feet[i], 3.06f, 2.15f);
         Contact(LeftHand, 3.45f, 1.65f);
         Contact(RightHand, 3.45f, 1.65f);
         Contact(Head, .34f, 2.6f);

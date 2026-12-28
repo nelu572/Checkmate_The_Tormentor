@@ -6,7 +6,7 @@ using static UnityEngine.Mathf;
 /// <summary>한 판의 진행 상태와 1인칭 플레이어 조작을 관리한다.</summary>
 public sealed class Duel : MonoBehaviour
 {
-    public enum State { Title, Intro, Fighting, Phase, Paused, Ending, Victory, Defeat }
+    public enum State { Intro, Fighting, Phase, Paused, Ending }
     public State Current { get; private set; }
 
     [SerializeField] Camera view;
@@ -14,14 +14,15 @@ public sealed class Duel : MonoBehaviour
     [SerializeField] TormentorRig rig;
     [SerializeField] Court court;
     [SerializeField] Shader sky;
-    [SerializeField, Range(.1f, .3f), Tooltip("우클릭 직후 공격을 받아치는 시간(초)")]
-    float parryWindow = .20f;
 
     const float IntroDuration = 4.1f;
-    const float DashDelay = .88f;
+    public const float MoveSpeed = 9.3f;
+    const float DashDelay = 1.08f;
     const float DashDuration = .18f;
     const float JumpDuration = .55f;
     const float JumpHeight = 1.1f;
+    const float DrawTime = .52f;
+    const float NockTime = .26f;
     static readonly float[] SwingDuration = { .32f, .30f, .36f, .31f, .42f };
     static readonly Vector2[] CutDirection = { new(-1, 1), new(1, -.45f), new(0, 1), new(-.55f, -1), new(1, 1) };
     Tormentor boss;
@@ -29,19 +30,28 @@ public sealed class Duel : MonoBehaviour
     CombatAudio sound;
     DuelUI ui;
     DuelCamera shots;
+    GameObject boundary;
+    Bow bow;
+    RageSmoke smoke;
     State pausedFrom;
-    Vector3 position, dashDirection;
-    float jumpRemaining;
-    float yaw, pitch, dash, cooldown, evade, swing, step, hurt, hit, stop, elapsed, knockback;
+    SceneCut cut;
+    AttackEcho echo;
+    float fightTime;
+    Vector3 position, dashDirection, sweepDirection;
+    float jumpRemaining, cutRecovery;
+    float yaw, pitch, dash, cooldown, invulnerable, swing, step, hurt, hit, stop, elapsed, knockback;
     int health, cutIndex;
-    float buffer, idleTime, guard, parryFlash, draw, impact;
-    bool ready;
+    float idleTime, draw, impact;
+    float pull, release, aim;
+    float AimWeight => SmoothStep(0, 1, aim);
+    bool bowEquipped, drawing, queuedCut;
 
     void Awake()
     {
         Application.targetFrameRate = 120;
         court.Build(sky);
-        shots = new DuelCamera(view, rig, gameObject.AddComponent<Volume>());
+        boundary = court.BuildBoundary();
+        shots = new DuelCamera(view, rig, gameObject.AddComponent<Volume>(), DuelImpulse.Create());
 
         effects = gameObject.AddComponent<CombatEffects>();
         effects.Build();
@@ -49,54 +59,68 @@ public sealed class Duel : MonoBehaviour
         sound.Build();
         boss = rig.gameObject.AddComponent<Tormentor>();
         boss.Setup(rig, effects, sound);
+        smoke = new RageSmoke(rig);
         sword.Build();
+        bow = Forge.Group(view.transform, "Bow", Vector3.zero).gameObject.AddComponent<Bow>();
+        bow.Build();
         ui = gameObject.AddComponent<DuelUI>();
-        ui.Build();
-        OpenTitle();
+        cut = ui.Build(sound, boss.PawnDurability);
+        echo = new AttackEcho(rig);
+        BeginDuel();
     }
 
-    void OpenTitle()
+    void OnDestroy()
     {
-        boss.ResetBoss();
-        rig.transform.rotation = Quaternion.Euler(0, 196, 0);
-        effects.ResetEffects();
-        shots.Grade();
-        elapsed = 0;
-        FrameTitle();
-        Change(State.Title);
-    }
-
-    void FrameTitle()
-    {
-        Vector3 eye = new(0, 2.12f + .08f * Sin(elapsed * .6f), -12.2f);
-        view.fieldOfView = 54;
-        view.transform.SetPositionAndRotation(eye, Quaternion.Euler(-12.2f, -17 + Sin(elapsed * .26f), 0));
-        rig.Sample(TormentorRig.Motion.Idle, elapsed * TormentorRig.Fps % rig.Frames(TormentorRig.Motion.Idle));
+        echo?.Dispose();
+        cut?.Dispose();
     }
 
     void Change(State state)
     {
-        if (state == State.Paused) pausedFrom = Current;
+        if (state == State.Paused)
+        {
+            pausedFrom = Current;
+            drawing = queuedCut = false;
+            pull = aim = 0;
+        }
         Current = state;
+        if (state is State.Ending or State.Phase) rig.LightCrown(false);
         bool playing = state is State.Fighting or State.Intro or State.Phase;
-        sword.gameObject.SetActive(state == State.Fighting || state == State.Paused && pausedFrom == State.Fighting);
+        bool firstPerson = state == State.Fighting || state == State.Paused && pausedFrom == State.Fighting;
+        boundary.SetActive(firstPerson);
+        ShowWeapon(firstPerson);
         ui.Show(state);
         Cursor.lockState = playing ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !playing;
     }
 
+    void ShowWeapon(bool visible)
+    {
+        sword.gameObject.SetActive(visible && !bowEquipped);
+        bow.gameObject.SetActive(visible && bowEquipped);
+    }
+
     void BeginDuel()
     {
-        boss.ResetBoss();
+        // 포효부터 시작할 때는 충격파가 닿기 전의 근거리에서 출발한다.
+        position = new Vector3(0, 0, SceneCut.StartInPhaseTwo ? -2 : -14);
+        boss.ResetBoss(position, SceneCut.StartInPhaseTwo);
+        smoke.Clear();
         effects.ResetEffects();
         health = 100;
-        yaw = dash = cooldown = evade = step = hurt = elapsed = knockback = 0;
+        yaw = dash = cooldown = invulnerable = step = hurt = elapsed = knockback = 0;
         pitch = -11;
         jumpRemaining = 0;
+        bowEquipped = true;
         ResetWeapon();
-        position = new Vector3(0, 0, -14);
+        if (boss.Transitioning)
+        {
+            ShowRoar();
+            return;
+        }
+
         shots.Grade();
-        if (Current == State.Title)
+        if (!SceneCut.Retry)
         {
             Change(State.Intro);
             rig.Sample(TormentorRig.Motion.Walk, 37, true);
@@ -108,10 +132,12 @@ public sealed class Duel : MonoBehaviour
 
     void ResetWeapon()
     {
-        swing = guard = -1;
+        swing = -1;
+        cutRecovery = 0;
         cutIndex = -1;
-        buffer = idleTime = parryFlash = hit = impact = stop = 0;
-        ready = false;
+        idleTime = hit = impact = stop = 0;
+        pull = release = aim = 0;
+        drawing = queuedCut = false;
     }
 
     void EnterFight()
@@ -123,6 +149,13 @@ public sealed class Duel : MonoBehaviour
         Present(0, Vector2.zero);
     }
 
+    void ShowRoar()
+    {
+        Change(State.Phase);
+        shots.Grade();
+        shots.Roar(boss, bowEquipped);
+    }
+
     /// <summary>등장과 포효를 원래 모션에 맞춰 재생하며 건너뛰어도 같은 전투 상태로 복귀한다.</summary>
     void Cinematic(float dt, bool skip)
     {
@@ -131,13 +164,20 @@ public sealed class Duel : MonoBehaviour
         if (Current == State.Phase)
         {
             if (skip) boss.FinishRoar();
-            else boss.Tick(dt, position, false, parryWindow);
+            else boss.Tick(dt, position, false);
+            position = boss.PhasePlayer;
+            smoke.Tick(dt, boss.Transitioning ? SmoothStep(0, 1, InverseLerp(.33f, .46f, boss.RoarProgress)) : 1);
             if (boss.Transitioning)
             {
-                shots.Roar(boss.RoarProgress, boss.Tremor);
+                shots.Roar(boss, bowEquipped);
                 ui.Cinematic(boss.RoarProgress, true);
                 return;
             }
+            var forward = rig.transform.position - position;
+            yaw = Atan2(forward.x, forward.z) * Rad2Deg;
+            pitch = -Atan2(5.7f - 1.72f, forward.magnitude) * Rad2Deg;
+            cooldown = 0;
+            shots.Grade();
         }
         else
         {
@@ -172,6 +212,9 @@ public sealed class Duel : MonoBehaviour
     void Update()
     {
         float dt = Min(Time.unscaledDeltaTime, .06f);
+        cut.Tick(dt);
+        ui.Animate(dt, cut.Leaving);
+        if (cut.Leaving) return;
         var mouse = Mouse.current;
         var keys = Keyboard.current;
         if (Current == State.Ending)
@@ -181,68 +224,68 @@ public sealed class Duel : MonoBehaviour
             effects.Tick(dt);
             FrameResult(dt);
             if (elapsed >= (health > 0 ? 2 : 1.2f))
-                Change(health > 0 ? State.Victory : State.Defeat);
+                cut.To(SceneCut.Result);
             return;
         }
 
-        if (Current == State.Title)
+        if (Current == State.Paused)
         {
-            elapsed += dt;
-            FrameTitle();
-        }
-        if (keys == null || mouse == null) return;
-        if (Current is State.Intro or State.Phase)
-        {
-            if (keys.escapeKey.wasPressedThisFrame) Change(State.Paused);
-            else Cinematic(dt, keys.spaceKey.wasPressedThisFrame);
+            int choice = keys != null && keys.escapeKey.wasPressedThisFrame ? 0 : ui.PauseChoice();
+            if (choice == 0)
+            {
+                Change(pausedFrom);
+                if (Current == State.Intro) ui.Cinematic(elapsed / IntroDuration, false);
+                if (Current == State.Phase) ui.Cinematic(boss.RoarProgress, true);
+            }
+            else if (choice == 1) cut.To(SceneCut.Game, true);
+            else if (choice == 2) cut.To(SceneCut.Main);
             return;
         }
-        if (Current != State.Fighting)
-        {
-            int hover = ui.Hover(mouse.position.ReadValue());
-            bool click = mouse.leftButton.wasPressedThisFrame;
-            if (keys.enterKey.wasPressedThisFrame || (click && hover == 1)
-                || (Current == State.Paused && keys.escapeKey.wasPressedThisFrame)
-                || (Current is State.Victory or State.Defeat && keys.rKey.wasPressedThisFrame))
-            {
-                if (Current == State.Paused)
-                {
-                    Change(pausedFrom);
-                    if (Current == State.Intro) ui.Cinematic(elapsed / IntroDuration, false);
-                    if (Current == State.Phase) ui.Cinematic(boss.RoarProgress, true);
-                }
-                else BeginDuel();
-            }
-            else if (hover == 2 && click)
-            {
-                if (Current != State.Title) OpenTitle();
-                else
-                {
-#if UNITY_EDITOR
-                    UnityEditor.EditorApplication.isPlaying = false;
-#else
-                    Application.Quit();
-#endif
-                }
-            }
-            return;
-        }
-        if (keys.escapeKey.wasPressedThisFrame)
+        if (keys != null && keys.escapeKey.wasPressedThisFrame)
         {
             Change(State.Paused);
             return;
         }
+        if (Current is State.Intro or State.Phase)
+        {
+            Cinematic(dt, keys != null && keys.spaceKey.wasPressedThisFrame);
+            return;
+        }
+        if (keys == null || mouse == null) return;
+#if UNITY_EDITOR
+        // 실제 폰 파괴 경로로 정면, 측면, 대각선 그로기를 각각 재생한다.
+        if (keys.f2Key.wasPressedThisFrame) boss.PreviewWake(position, 0, 1);
+        else if (keys.f3Key.wasPressedThisFrame) boss.PreviewWake(position, 1, 3);
+        else if (keys.f4Key.wasPressedThisFrame) boss.PreviewWake(position, 1, 2);
+#endif
+        fightTime += dt;
+        bool equip = bowEquipped;
+        if (keys.digit1Key.wasPressedThisFrame || keys.numpad1Key.wasPressedThisFrame) equip = true;
+        else if (keys.digit2Key.wasPressedThisFrame || keys.numpad2Key.wasPressedThisFrame) equip = false;
+        else if (mouse.scroll.ReadValue().y != 0) equip = !bowEquipped;
+        if (bowEquipped != equip)
+        {
+            // 무기를 바꿔도 이미 휘두른 검의 남은 시간은 유지한다.
+            if (swing >= 0) cutRecovery = (1 - swing) * SwingDuration[cutIndex];
+            bowEquipped = equip;
+            drawing = queuedCut = false;
+            pull = aim = idleTime = 0;
+            swing = -1;
+            cutIndex = -1;
+            draw = .74f;
+        }
+        if (mouse.leftButton.wasPressedThisFrame)
+        {
+            if (bowEquipped) drawing = true;
+            else queuedCut = true;
+        }
 
-        Vector2 look = mouse.delta.ReadValue();
+        // 시위를 놓는 순간에도 같은 조준 방향으로 쏘고, 발사 후에는 부드럽게 시야를 넓힌다.
+        aim = MoveTowards(aim, drawing ? 1 : 0, dt / (drawing ? .28f : .16f));
+        Vector2 look = mouse.delta.ReadValue() * Lerp(1, .45f, AimWeight);
         yaw += look.x * .115f;
         pitch = Clamp(pitch - look.y * .115f, -83, 77);
-        if (mouse.leftButton.wasPressedThisFrame) buffer = .16f;
-        if (mouse.rightButton.wasPressedThisFrame && guard < 0)
-        {
-            draw = buffer = 0;
-            swing = -1;
-            guard = 0;
-        }
+
         // 타격 순간에도 시점과 회피 입력은 받는다.
         if (stop > 0)
         {
@@ -253,64 +296,85 @@ public sealed class Duel : MonoBehaviour
         Vector3 input = new((keys.dKey.isPressed ? 1 : 0) - (keys.aKey.isPressed ? 1 : 0), 0,
             (keys.wKey.isPressed ? 1 : 0) - (keys.sKey.isPressed ? 1 : 0));
         Move(dt, input, keys.leftShiftKey.wasPressedThisFrame, keys.spaceKey.wasPressedThisFrame);
-        int damage = boss.Tick(dt, position, evade > 0, parryWindow);
+        int damage = boss.Tick(dt, position, invulnerable > 0);
         effects.Tick(dt);
         if (boss.Transitioning)
         {
+            echo.Clear();
             ResetWeapon();
-            jumpRemaining = position.y = dash = evade = knockback = hurt = 0;
+            jumpRemaining = position.y = dash = invulnerable = knockback = hurt = 0;
             effects.ResetEffects();
-            Change(State.Phase);
-            shots.Grade();
-            shots.Roar(boss.RoarProgress, 0);
+            SceneCut.UnlockPhaseTwo();
+            ShowRoar();
             return;
         }
 
+        echo.Tick(dt, boss);
+        if (boss.Enraged) smoke.Tick(dt, 1);
         ResolveAttack(dt, damage);
-        if (health > 0 && guard < 0) Slash(dt, mouse.leftButton.isPressed);
-        buffer = Max(0, buffer - dt);
+        release = MoveTowards(release, 0, dt / NockTime);
+        cutRecovery = Max(0, cutRecovery - dt);
+        if (health > 0)
+        {
+            if (!bowEquipped) Slash(dt);
+            else if (drawing && release <= 0 && mouse.leftButton.isPressed)
+                pull = MoveTowards(pull, 1, dt / DrawTime);
+        }
         Present(jumpRemaining > 0 ? 0 : Clamp01(input.magnitude), look);
+        if (drawing && mouse.leftButton.wasReleasedThisFrame)
+        {
+            drawing = false;
+            if (health > 0 && release <= 0)
+            {
+                boss.Shoot(view.transform.position, view.transform.forward, bow.ArrowTip, pull);
+                release = 1;
+                bow.Pose(0, release, 0, step, 0, Vector2.zero);
+            }
+            pull = 0;
+        }
         if (health > 0 && boss.Health > 0) return;
 
         elapsed = 0;
+        SceneCut.Last = (health > 0, fightTime, health, CeilToInt(boss.Health * 100));
         Change(State.Ending);
+        echo.Clear();
+        smoke.Clear();
         shots.Grade();
         effects.ResetEffects();
         sound.Play(health > 0 ? "victory" : "defeat");
     }
 
-    /// <summary>실제 접촉 순간에 회피와 패링을 판정하고 다음 공격의 예고음을 한 번만 울린다.</summary>
+    /// <summary>화살 명중 효과와 무적 시간을 반영한 피격 처리를 담당한다.</summary>
     void ResolveAttack(float dt, int damage)
     {
         hurt = MoveTowards(hurt, 0, dt * 2.6f);
         hit = MoveTowards(hit, 0, dt * 7);
-        parryFlash = MoveTowards(parryFlash, 0, dt * 4.5f);
+        if (boss.BowImpact > 0)
+        {
+            impact = boss.BowImpact;
+            hit = 1;
+            if (impact > .8f) stop = .03f;
+        }
         draw = MoveTowards(draw, 0, dt * 3.8f);
-        if (guard >= 0)
-        {
-            guard += dt;
-            if (guard >= parryWindow + .17f) guard = -1;
-        }
-        // 한 프레임 안에서 접촉 이후에 흐른 시간은 패링 판정에서 제외한다.
-        if (damage > 0 && evade <= 0 && boss.Parryable && guard >= 0 && guard + boss.ContactIn <= parryWindow)
-        {
-            boss.Deflect();
-            guard = parryWindow;
-            parryFlash = 1;
-            stop = .084f;
-            var contact = Quaternion.Euler(pitch, yaw, 0) * new Vector3(-.065f, .015f, .73f);
-            effects.Clash(position + Vector3.up * 1.72f + contact, .5f);
-        }
-        else if (damage > 0 && evade <= 0)
+
+        if (damage > 0 && invulnerable <= 0)
         {
             health = Max(0, health - damage);
             hurt = 1;
+            // 2페이즈에서 연속으로 밟을 때 발과 직전 충격파가 겹쳐도 한 번만 맞는다.
+            invulnerable = .25f;
             knockback = 24;
+            sweepDirection = boss.SweepDirection;
+            if (sweepDirection != Vector3.zero)
+            {
+                // 팔을 따라 옆으로 밀되 거신병 안쪽으로 끌려가지 않게 바깥 방향을 섞는다.
+                Vector3 away = position - rig.transform.position;
+                away.y = 0;
+                sweepDirection = (Vector3.ProjectOnPlane(sweepDirection, away) + away.normalized * .65f).normalized;
+                knockback = 30;
+            }
             sound.Play("hurt");
         }
-        bool cue = boss.ContactIn > 0 && boss.ContactIn <= parryWindow;
-        if (cue && !ready) sound.Play("ready");
-        ready = cue;
     }
 
     void FrameResult(float dt)
@@ -331,45 +395,45 @@ public sealed class Duel : MonoBehaviour
         Quaternion facing = Quaternion.Euler(0, yaw, 0);
         Vector3 dir = facing * input.normalized;
         cooldown = Max(0, cooldown - dt);
-        evade -= dt;
+        invulnerable -= dt;
         if (requestDash && cooldown <= 0)
         {
             dashDirection = input == Vector3.zero ? facing * Vector3.forward : dir;
             dash = DashDuration;
             cooldown = DashDelay;
-            evade = .29f;
+            invulnerable = Max(invulnerable, .22f);
             sound.Play("dash");
         }
 
         float burst = Min(dt, dash);
-        position += dashDirection * (burst * 33) + dir * ((dt - burst) * 9.3f);
+        float stride = Lerp(1, .5f, AimWeight);
+        position += dashDirection * (burst * 33) + dir * ((dt - burst) * MoveSpeed * stride);
         dash -= burst;
 
         // 공중에서도 거신병과의 간격과 밀려나는 거리는 체스판 위에서 계산한다.
         position.y = 0;
-        var offset = position - rig.transform.position;
-        if (!boss.Passing && offset.magnitude < 3.65f)
-            position = rig.transform.position + (offset == Vector3.zero ? rig.transform.forward : offset.normalized) * 3.65f;
-        position += offset.normalized * (knockback * dt);
+        Vector3 push = sweepDirection != Vector3.zero ? sweepDirection : (position - rig.transform.position).normalized;
+        position += push * (knockback * dt);
+        position = boss.KeepClear(position);
         knockback = MoveTowards(knockback, 0, dt * 78);
-        position.x = Clamp(position.x, -23.5f, 23.5f);
-        position.z = Clamp(position.z, -23.5f, 23.5f);
+        position = Court.ClampPlayer(position);
 
         if (requestJump && jumpRemaining <= 0) jumpRemaining = JumpDuration;
         jumpRemaining = Max(0, jumpRemaining - dt);
         float t = jumpRemaining / JumpDuration;
         position.y = 4 * JumpHeight * t * (1 - t);
-        if (jumpRemaining <= 0) step += dir.magnitude * dt;
+        if (jumpRemaining <= 0) step += dir.magnitude * dt * stride;
     }
 
-    void Slash(float dt, bool held)
+    void Slash(float dt)
     {
         if (swing < 0)
         {
             idleTime += dt;
-            if (!held && buffer <= 0) return;
+            if (!queuedCut || cutRecovery > 0) return;
             if (idleTime > .48f) cutIndex = -1;
-            idleTime = buffer = draw = 0;
+            queuedCut = false;
+            idleTime = draw = 0;
             cutIndex = (cutIndex + 1) % sword.CutCount;
             swing = 0;
             sound.Play("swing");
@@ -386,7 +450,7 @@ public sealed class Duel : MonoBehaviour
                 swing = contact;
                 hit = 1;
                 impact = heavy ? 1 : .46f;
-                stop = heavy ? .066f : .027f;
+                stop = heavy ? .048f : .014f;
             }
         }
         if (swing >= 1) swing = -1;
@@ -394,28 +458,29 @@ public sealed class Duel : MonoBehaviour
 
     void Present(float moving, Vector2 look)
     {
+        rig.LightCrown(bowEquipped && boss.CrownOpen);
         float rush = Sin(PI * dash / DashDuration);
         float kick = hit * impact;
-        float shock = boss.Tremor + hurt * .65f + kick * .64f + parryFlash * .87f;
+        float shock = boss.Tremor + hurt * .65f + kick * .64f;
         var direction = cutIndex < 0 ? Vector2.zero : CutDirection[cutIndex];
         float slash = swing < 0 ? 0 : Sin(PI * InverseLerp(.18f, .75f, swing));
         float follow = slash * .85f - kick * 1.45f;
         float height = 1.72f + Sin(step * 18) * moving * .032f + Sin(Time.time * 61) * shock * .052f;
-        view.fieldOfView = 74 + 7 * rush - kick * 2.2f + parryFlash * 3;
+        view.fieldOfView = (bowEquipped ? Lerp(79, 65, AimWeight) : 74) + 7 * rush - kick * 2.2f;
         view.transform.SetPositionAndRotation(position + Vector3.up * height,
-            Quaternion.Euler(pitch - hurt * 3 - parryFlash * 1.7f + direction.y * follow + Cos(Time.time * 48) * shock,
+            Quaternion.Euler(pitch - hurt * 3 + direction.y * follow + Cos(Time.time * 48) * shock,
                 yaw + direction.x * follow, Sin(Time.time * 39) * shock - direction.x * follow));
-        shots.Grade(kick, parryFlash, hurt, rush);
-        // 우클릭 직후 검을 빠르게 세우고, 패링 판정이 끝나면 원래 자세로 돌아온다.
-        float pose = guard < 0 ? -1 : guard < parryWindow
-            ? Lerp(0, .28f, guard / .063f) : Lerp(.28f, 1, (guard - parryWindow) / .17f);
-        sword.Pose(swing, cutIndex, step, moving, look, rush, pose, draw * draw);
-        ui.UpdateCombat(health, boss.Health, 1 - cooldown / DashDelay, hurt, hit,
-            boss.Enraged, boss.Counter, boss.Transitioning);
+        var localDash = Quaternion.Euler(0, -yaw, 0) * dashDirection;
+        shots.Combat(kick, hurt, rush, new Vector2(localDash.x, localDash.z));
+        ShowWeapon(true);
+        if (bow.gameObject.activeSelf)
+            bow.Pose(pull, release, draw * draw, step, moving, look);
+        else sword.Pose(swing, cutIndex, step, moving, look, rush, draw * draw);
+        ui.UpdateCombat(health, boss, 1 - cooldown / DashDelay, hurt, hit, bowEquipped, view);
     }
 
     void OnApplicationFocus(bool focused)
     {
-        if (!focused && Current is State.Fighting or State.Intro or State.Phase) Change(State.Paused);
+        if (!focused && cut != null && !cut.Leaving && Current is State.Fighting or State.Intro or State.Phase) Change(State.Paused);
     }
 }

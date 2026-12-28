@@ -12,13 +12,14 @@ Shader "Checkmate/CombatWarning"
         {
             Blend SrcAlpha OneMinusSrcAlpha
             ZWrite Off
+            Cull Off
             HLSLPROGRAM
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
-                float4 _Attack; // 반경, 진행도, 모양, 반폭 또는 절반 길이
+                float4 _Attack; // 반경, 진행도, 모양, 모양별 추가 값
                 float4 _Extents;
             CBUFFER_END
 
@@ -38,56 +39,42 @@ Shader "Checkmate/CombatWarning"
                 o.local = vertex.xz * _Extents.xy;
                 o.world = world.xz;
                 o.visibility = 1;
-                if (_Attack.z >= 4)
+                if (_Attack.z == 4)
                 {
                     float3 view = TransformWorldToView(TransformObjectToWorld(0));
                     float depth = max(.001, -view.z);
-                    if (_Attack.z == 5)
-                    {
-                        // 주먹에 가리지 않도록 시선 축을 따라 당기고 시야각과 거리 변화에도 크기를 유지한다.
-                        view *= min(1, max(.08, depth - 2.6) / depth);
-                        view.xy += vertex.xz * (-.25 * view.z / abs(UNITY_MATRIX_P._m11));
-                    }
-                    else
-                    {
-                        o.visibility = smoothstep(.55, 1.6, depth);
-                        view *= max(.35, 1 - 1.85 / depth);
-                        view.xy += vertex.xz * min(1.1, -.15 * view.z);
-                    }
+                    o.visibility = smoothstep(.55, 1.6, depth);
+                    view *= max(.35, 1 - 1.85 / depth);
+                    view.xy += vertex.xz * min(1.1, -.15 * view.z);
                     o.positionCS = TransformWViewToHClip(view);
                 }
                 return o;
             }
 
-            half4 ParryRing(float2 local, float t)
+            // 붉은 범위는 고정하고, 반격이 시작되면 실제 판정이 닿는 부분만 밝힌다.
+            half4 Rebound(float2 p, float radius, float strength, float front)
             {
-                // 화면 높이를 기준으로 고정 원과 바깥 원이 겹칠 때 패링 판정이 열린다.
-                float2 p = abs(local) * .125;
                 float r = length(p);
-                float ready = step(1, t);
-                float target = abs(r - .045) - .0014 - .0008 * ready;
-                float moving = abs(r - lerp(.115, .045, t)) - .0015;
-                float jewel = abs(max(p.x, p.y) - .045) * .55 + min(p.x, p.y) - .003;
-                float edge = min(min(target, moving), jewel);
-                float aa = .65 / _ScaledScreenParams.y;
-                float stroke = 1 - smoothstep(-aa, aa, edge);
-                float border = 1 - smoothstep(.00205 - aa, .00205 + aa, edge);
-                float halo = exp2(-max(0, edge) * (380 - 155 * ready));
-
-                half3 ivory = half3(1.4, 1.15, .77);
-                half3 gold = half3(1.52, .78, .19);
-                half3 metal = lerp(ivory, gold, step(min(moving, jewel), target));
-                metal = lerp(metal, half3(3.8, 2.85, 1.45), ready);
-                half3 ink = half3(.036, .014, .005);
-                half3 color = lerp(lerp(gold, ink, border), metal, stroke);
-                float alpha = max(border * .9, halo * (.38 + .28 * ready));
-                return half4(color, max(stroke, alpha));
+                float edge = radius - r;
+                float aa = min(.18, fwidth(r));
+                float inside = smoothstep(-.06, .05, edge);
+                float rim = 1 - smoothstep(.038, .065 + aa, abs(edge));
+                float glow = exp2(-abs(edge) * 3);
+                float sweep = step(.001, front) * inside * exp2(-abs(r - front) * 3.6);
+                float passed = smoothstep(0, 1, front - r);
+                half3 red = half3(.75, .018, .006);
+                half3 amber = half3(1.74, .38, .049);
+                half3 color = lerp(red + amber * glow * .4, amber, rim);
+                color += half3(1.45, .91, .26) * sweep;
+                float alpha = inside * (.26 + .22 * strength) * (1 - .8 * passed)
+                    + .25 * glow + .85 * rim + .65 * sweep;
+                float fade = front > 0 ? strength : smoothstep(0, .16, strength);
+                return half4(color, saturate(alpha) * fade);
             }
 
             half4 Frag(Varyings i) : SV_Target
             {
                 float radius = _Attack.x, t = _Attack.y, shape = _Attack.z, extra = _Attack.w;
-                if (shape == 5) return ParryRing(i.local, t);
                 if (shape == 4)
                 {
                     float flash = smoothstep(.80, 1, t);
@@ -103,8 +90,23 @@ Shader "Checkmate/CombatWarning"
                 }
 
                 clip(24.95 - max(abs(i.world.x), abs(i.world.y)));
+                if (shape == 5) return Rebound(i.local, radius, t, extra);
                 float r = length(i.local);
                 float boundary = radius - r;
+                if (shape == 6)
+                {
+                    // 포효 직전에는 주먹에서부터 붉은 파면과 금빛 잔물결이 번져 간다.
+                    float2 dir = i.local / max(.01, r);
+                    float rays = sin(84 * dir.x + 43 * dir.y) * sin(93 * dir.y - 34 * dir.x);
+                    float d = boundary + .12 * rays;
+                    float crest = 1 - smoothstep(.06, .2 + fwidth(r), abs(d));
+                    float trail = max(0, d);
+                    float light = exp(-abs(d) * 3.8) + .55 * exp(-abs(d - 1.1) * 6);
+                    float wake = saturate(1 + rays * 1.6) * exp(-trail * .65) * smoothstep(0, .4, d);
+                    float alpha = saturate(crest + light + wake * .72) * (1 - smoothstep(.55, 1, t));
+                    half3 heat = half3(1.35, .016, .006) + half3(1.7, .14, .02) * light;
+                    return half4(heat + half3(1.9, 1.65, .75) * crest, alpha);
+                }
                 float front = r - radius * t;
                 float chevron = 0;
                 if (shape == 1) // 돌진 구간 양끝의 반원까지 표시한다.

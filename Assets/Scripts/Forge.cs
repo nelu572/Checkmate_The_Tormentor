@@ -8,6 +8,14 @@ public static class Forge
     static Mesh cube, sphere;
     static Material gilded;
 
+    /// <summary>플레이어 빌드에서 일반 애니메이션 클립을 직접 샘플링할 수 있도록 모델 루트에 Animator를 준비한다.</summary>
+    public static GameObject CreateAnimatedModel(string asset, Transform parent = null)
+    {
+        var model = Object.Instantiate(Resources.Load<GameObject>(asset), parent, false);
+        if (!model.TryGetComponent<Animator>(out _)) model.AddComponent<Animator>();
+        return model;
+    }
+
     public static Material Mat(string hex, float metal = 0, float gloss = .42f, float glow = 0)
     {
         var key = (hex, metal, gloss, glow);

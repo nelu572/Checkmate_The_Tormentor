@@ -21,7 +21,6 @@ public sealed class Blade : MonoBehaviour
     readonly Vector3[] ribbon = new Vector3[Samples * 4];
     Cut[] cuts;
     public int CutCount => cuts.Length;
-    AnimationClip parry;
     GameObject model;
     Mesh trail;
     MeshRenderer trailRenderer;
@@ -29,9 +28,8 @@ public sealed class Blade : MonoBehaviour
 
     public void Build()
     {
-        model = Instantiate(Resources.Load<GameObject>(Asset), transform, false);
+        model = Forge.CreateAnimatedModel(Asset, transform);
         var clips = Resources.LoadAll<AnimationClip>(Asset);
-        parry = System.Array.Find(clips, clip => clip.name == "Duelist|Parry");
         ApplyMaterials();
 
         var bones = model.GetComponentsInChildren<Transform>();
@@ -123,21 +121,13 @@ public sealed class Blade : MonoBehaviour
     }
 
     public void Pose(float swing, int cutIndex, float clock, float movement, Vector2 look, float dash,
-        float guard = -1, float draw = 0)
+        float draw = 0)
     {
         sway = Vector2.Lerp(sway, Vector2.ClampMagnitude(look, 32), 1 - Mathf.Exp(-16 * Time.deltaTime));
         Vector3 offset = new(Mathf.Sin(clock * 9) * movement * .013f - sway.x * .0007f,
             Mathf.Sin(clock * 18) * movement * .008f + Mathf.Sin(clock * 2.1f) * .004f - sway.y * .0006f - dash * .043f,
             -dash * .025f);
         offset.y -= draw * .52f;
-
-        if (guard >= 0)
-        {
-            trailRenderer.enabled = false;
-            parry.SampleAnimation(model, guard * parry.length);
-            model.transform.localPosition = offset;
-            return;
-        }
 
         var cut = cuts[swing < 0 ? 0 : cutIndex];
         cut.clip.SampleAnimation(model, Mathf.Max(0, swing) * cut.clip.length);

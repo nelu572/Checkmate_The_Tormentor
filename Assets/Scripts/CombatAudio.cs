@@ -8,7 +8,7 @@ public sealed class CombatAudio : MonoBehaviour
     readonly Dictionary<string, AudioClip> clips = new();
     AudioSource source;
 
-    public void Build()
+    public void Build(bool menuOnly = false)
     {
         source = gameObject.AddComponent<AudioSource>();
         source.playOnAwake = false;
@@ -61,6 +61,21 @@ public sealed class CombatAudio : MonoBehaviour
             clip.SetData(samples, 0);
             clips.Add(name, clip);
         }
+
+        // 메뉴가 옮겨갈 때의 짧은 체스 말 소리와 선택을 확정하는 두꺼운 타격음이다.
+        Begin(.12f);
+        Noise(0, .48f, .012f, 800, 7100);
+        Tone(.002f, .25f, .022f, 696, 148);
+        Tone(.005f, .17f, .025f, 1163, -17);
+        Save("select");
+
+        Begin(.38f);
+        Noise(0, .86f, .07f, 310, 4100, .014f);
+        Tone(0, .55f, .072f, 93, 135);
+        Tone(.021f, .23f, .1f, 521, 46);
+        Tone(.038f, .16f, .09f, 1033, 10);
+        Save("confirm");
+        if (menuOnly) return;
 
         Begin(.85f);
         Noise(0, .72f, .13f, 1300, 6800, .058f);
@@ -160,6 +175,15 @@ public sealed class CombatAudio : MonoBehaviour
         }
         Save("roar");
 
+        // 파면이 닿는 순간의 저음 뒤로 밀려나는 동안 바람이 스친다.
+        Begin(.98f);
+        Tone(0, .91f, .16f, 42, 120);
+        Tone(.012f, .44f, .13f, 77, 53);
+        Noise(0, 1.38f, .19f, 52, 830);
+        Noise(.02f, .84f, .25f, 540, 4600, .058f);
+        Noise(.08f, .72f, .24f, 130, 1250, .17f);
+        Save("surge");
+
         Begin(.84f);
         Noise(0, 1.74f, .25f, 74, 1100, .07f);
         Noise(.064f, .97f, .27f, 980, 5100, .13f);
@@ -188,25 +212,6 @@ public sealed class CombatAudio : MonoBehaviour
         Noise(.097f, .64f, .091f, 430, 2700);
         Save("land");
 
-        // 예고음은 패링 성공음과 겹치지 않도록 짧고 높게 울린다.
-        Begin(.18f);
-        Noise(0, .38f, .009f, 2800, 8400);
-        Tone(0, .23f, .041f, 2137, -92);
-        Tone(.002f, .1f, .028f, 3571);
-        Tone(.003f, .06f, .022f, 5248);
-        Save("ready");
-
-        // 검이 나무를 쳐내는 순간의 짧은 충격 뒤로 금속의 잔향이 남는다.
-        Begin(.58f);
-        Noise(0, 1.14f, .016f, 970, 9100);
-        Tone(0, .69f, .054f, 125, 174);
-        Tone(.002f, .49f, .037f, 468, 28);
-        Tone(.003f, .39f, .104f, 1239, 35);
-        Tone(.004f, .2f, .078f, 2927, 63);
-        Tone(.006f, .12f, .038f, 4671);
-        Noise(.024f, .52f, .064f, 1200, 6300, .013f);
-        Save("parry");
-
         Begin(.73f);
         Noise(0, 1.35f, .023f, 490, 8100);
         Tone(0, 1.05f, .113f, 66, 172);
@@ -217,8 +222,47 @@ public sealed class CombatAudio : MonoBehaviour
         Noise(.047f, .51f, .039f, 970, 5300);
         Noise(.083f, .27f, .027f, 1400, 6900);
         Save("heavy");
+
+        // 시위를 놓는 짧은 소리에 활대의 떨림과 화살깃이 공기를 가르는 소리를 겹친다.
+        Begin(.41f);
+        Noise(0, .84f, .011f, 2100, 8800);
+        Tone(.001f, .44f, .047f, 165, 186);
+        Tone(.003f, .29f, .056f, 390, 310);
+        Tone(.004f, .16f, .043f, 1120, 470);
+        Noise(.008f, 1.17f, .063f, 520, 3900, .028f);
+        Noise(.027f, .40f, .082f, 2200, 8300, .036f);
+        Save("arrow");
+
+        Begin(.36f);
+        Noise(0, 1.2f, .012f, 950, 8100);
+        Tone(.001f, .72f, .042f, 211, 94);
+        Tone(.003f, .49f, .032f, 597, 78);
+        Tone(.005f, .26f, .021f, 1493);
+        Noise(.015f, .83f, .035f, 400, 3100);
+        Noise(.042f, .33f, .012f, 1300, 6300);
+        Save("chip");
+
+        // 폰이 쪼개진 뒤 작은 나무 조각들이 시간차를 두고 체스판에 떨어진다.
+        Begin(.88f);
+        Noise(0, 1.29f, .024f, 720, 9600);
+        Tone(0, .91f, .104f, 78, 147);
+        Tone(.004f, .66f, .072f, 266, 139);
+        Noise(.013f, 1.24f, .098f, 135, 1050);
+        for (int i = 0; i < 12; i++)
+        {
+            float time = .017f + .005f * i * i;
+            float gain = 1 / (1 + .21f * i);
+            Noise(time, .97f * gain, .016f, 660, 6900);
+            Tone(time + .003f, .42f * gain, .035f, 323 + 142 * (i % 5), 74);
+        }
+        Save("break");
     }
 
-    public void Play(string cue) => source.PlayOneShot(clips[cue], .76f);
+    public void Play(string cue, float gain = 1) => source.PlayOneShot(clips[cue], .76f * gain);
     public void Stop() => source.Stop();
+
+    void OnDestroy()
+    {
+        foreach (var clip in clips.Values) Destroy(clip);
+    }
 }
