@@ -15,7 +15,8 @@ public sealed class MenuScreen : MonoBehaviour
     Summoning summon;
     ChessPoster poster;
     SceneCut cut;
-    CutMenu menu, levels, phases, current, next;
+    CutMenu menu, bosses, levels, phases, current, next;
+    int selectedBoss;
     Difficulty difficulty;
     float pageTime;
     CombatAudio sound;
@@ -49,6 +50,7 @@ public sealed class MenuScreen : MonoBehaviour
         if (!result)
         {
             difficulty = SceneCut.Level;
+            bosses = Submenu("보스 선택", "거신병", "뒤로");
             levels = Submenu("난이도 선택", "쉬움", "보통", "어려움", "뒤로");
             if (SceneCut.PhaseTwoUnlocked)
                 phases = Submenu("시작 지점", "처음부터", "2페이즈부터", "뒤로");
@@ -78,7 +80,7 @@ public sealed class MenuScreen : MonoBehaviour
     void SwitchMenu(CutMenu target)
     {
         next = target;
-        next.Reset(target == levels ? (int)difficulty : 0);
+        next.Reset(target == levels ? (int)difficulty : target == bosses ? selectedBoss : 0);
         pageTime = 0;
     }
 
@@ -165,9 +167,18 @@ public sealed class MenuScreen : MonoBehaviour
             if (pick == 0 || keys != null && keys.rKey.wasPressedThisFrame) cut.To(SceneCut.Game, true);
             else if (pick == 1) cut.To(SceneCut.Main);
         }
+        else if (current == bosses)
+        {
+            if (bosses.IsBack(pick) || keys?.escapeKey.wasPressedThisFrame == true) SwitchMenu(menu);
+            else if (pick >= 0)
+            {
+                selectedBoss = pick;
+                SwitchMenu(levels);
+            }
+        }
         else if (current == levels)
         {
-            if (pick == 3 || keys?.escapeKey.wasPressedThisFrame == true) SwitchMenu(menu);
+            if (levels.IsBack(pick) || keys?.escapeKey.wasPressedThisFrame == true) SwitchMenu(bosses);
             else if (pick >= 0)
             {
                 difficulty = (Difficulty)pick;
@@ -177,10 +188,10 @@ public sealed class MenuScreen : MonoBehaviour
         }
         else if (current == phases)
         {
-            if (pick == 2 || keys?.escapeKey.wasPressedThisFrame == true) SwitchMenu(levels);
+            if (phases.IsBack(pick) || keys?.escapeKey.wasPressedThisFrame == true) SwitchMenu(levels);
             else if (pick >= 0) cut.StartGame(pick == 1, difficulty);
         }
-        else if (pick == 0) SwitchMenu(levels);
+        else if (pick == 0) SwitchMenu(bosses);
         else if (pick == 1)
         {
 #if UNITY_EDITOR

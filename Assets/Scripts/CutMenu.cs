@@ -37,7 +37,10 @@ public sealed class CutMenu
             Cut(row.root, Edge, -113, -41, 257, 16, Red, 1);
             row.band = Cut(row.root, Band, 0, 1, 432, 84, Paper);
             row.label = Label(row.root, labels[i], -13, 3, 41, Black);
-            // 긴 항목도 오른쪽 체크무늬와 간격을 둔다.
+            // 선택 화살표와 체크무늬 사이를 넘는 이름만 줄인다.
+            const float labelWidth = 252;
+            if (row.label.preferredWidth > labelWidth)
+                row.label.fontSize = FloorToInt(row.label.fontSize * labelWidth / row.label.preferredWidth);
             row.label.rectTransform.anchoredPosition = new Vector2(Min(-13, 82 - row.label.preferredWidth * .5f), 3);
             row.arrow = Group(row.root, "Focus");
             Cut(row.arrow, PaperCut.Form.Pointer, 7, -3, 96, 93, Black, -5);
@@ -46,6 +49,8 @@ public sealed class CutMenu
         }
         Reset();
     }
+
+    public bool IsBack(int index) => IsSubmenu && index == rows.Length - 1;
 
     public void Reset(int selection = 0)
     {
@@ -73,7 +78,7 @@ public sealed class CutMenu
             bool selected = i == focus;
             row.weight = Lerp(row.weight, selected ? 1 : 0, 1 - Exp(-27 * Time.unscaledDeltaTime));
             float w = row.weight;
-            bool back = IsSubmenu && i == rows.Length - 1;
+            bool back = IsBack(i);
             row.root.anchoredPosition = new Vector2(29 * i + 48 * w - 1080 * (1 - slide), -116 * i + (back ? 12 : 0));
             row.root.localScale = Vector3.one * ((.92f + .12f * w + .07f * Sin(t * PI)) * (back ? .72f : 1));
             row.root.localRotation = Quaternion.Euler(0, 0, (i % 2 == 0 ? 4 : 2) - (1 - t) * 9);
