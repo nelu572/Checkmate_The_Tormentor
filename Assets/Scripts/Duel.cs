@@ -250,7 +250,7 @@ public sealed class Duel : MonoBehaviour
         }
         if (Current is State.Intro or State.Phase)
         {
-            Cinematic(dt, keys != null && keys.spaceKey.wasPressedThisFrame);
+            Cinematic(dt, keys != null && keys.fKey.wasPressedThisFrame);
             return;
         }
         if (keys == null || mouse == null) return;
