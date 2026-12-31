@@ -53,6 +53,12 @@ public sealed class Duel : MonoBehaviour
     float AimWeight => SmoothStep(0, 1, aim);
     bool bowEquipped, drawing, queuedCut;
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+    [System.Runtime.InteropServices.DllImport("__Internal")]
+    static extern bool Checkmate_HasPointerLock();
+    bool pointerLocked;
+#endif
+
     void Awake()
     {
         court.Build(sky);
@@ -361,6 +367,11 @@ public sealed class Duel : MonoBehaviour
         cut.Tick(dt);
         ui.Animate(dt, cut.Leaving);
         if (cut.Leaving) return;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // 잠금을 얻은 프레임에는 브라우저가 커서를 중앙으로 옮긴 거리도 델타에 섞인다.
+        bool wasLocked = pointerLocked;
+        pointerLocked = Checkmate_HasPointerLock();
+#endif
         var mouse = Mouse.current;
         var keys = Keyboard.current;
         if (Current == State.Ending)
@@ -440,6 +451,9 @@ public sealed class Duel : MonoBehaviour
         // 시위를 놓는 순간에도 같은 조준 방향으로 쏘고, 발사 후에는 부드럽게 시야를 넓힌다.
         aim = MoveTowards(aim, drawing ? 1 : 0, dt / (drawing ? .28f : .16f));
         Vector2 look = mouse.delta.ReadValue() * Lerp(1, .45f, AimWeight);
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if (!wasLocked || !pointerLocked) look = Vector2.zero;
+#endif
         yaw += look.x * .115f;
         pitch = Clamp(pitch - look.y * .115f, -83, 77);
 
