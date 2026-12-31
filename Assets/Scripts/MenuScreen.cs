@@ -21,14 +21,14 @@ public sealed class MenuScreen : MonoBehaviour
     CombatAudio sound;
     RectTransform title, stamp, controls;
     RectTransform headline, mate, ribbon, star, glint;
-    UnityEngine.UI.Text subtitle;
+    UnityEngine.UI.Text subtitle, bossTitle;
+    RectTransform resultTag, healthStrip;
     bool result, opening, openingReady;
     float elapsed;
     Vector2 drift;
 
     void Awake()
     {
-        Application.targetFrameRate = 120;
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         result = gameObject.scene.name == SceneCut.Result;
@@ -50,10 +50,11 @@ public sealed class MenuScreen : MonoBehaviour
         if (!result)
         {
             difficulty = SceneCut.Level;
-            bosses = Submenu("보스 선택", "거신병", "BIG ROOK", "오메가체스트론", "뒤로");
+            bosses = Submenu("보스 선택", BossName(BossKind.Tormentor), BossName(BossKind.BigRook),
+                BossName(BossKind.Omega), "뒤로");
             levels = Submenu("난이도 선택", "쉬움", "보통", "어려움", "뒤로");
         }
-        stamp = Group(controls, "Seal", 760, 390, 0, 0, -11);
+        stamp = Group(controls, "Seal", 859, 442, 0, 0, -11);
         Cut(stamp, Diamond, 6,-5, 135,135, Black);
         Cut(stamp, Diamond, 0,0, 127,127, Gold);
         Cut(stamp, Diamond, 0,0, 106,106, Black);
@@ -79,14 +80,17 @@ public sealed class MenuScreen : MonoBehaviour
     {
         next = target;
         next.Reset(target == levels ? (int)difficulty : target == bosses ? (int)SceneCut.Boss : 0);
-        var boss = target == levels || target == phases ? SceneCut.Boss : BossKind.Tormentor;
-        subtitle.text = boss switch
-        {
-            BossKind.BigRook => "B I G    R O O K",
-            BossKind.Omega => "O M E G A   C H E S S T R O N",
-            _ => "T H E    T O R M E N T O R"
-        };
+        subtitle.gameObject.SetActive(target == menu);
+        bossTitle.gameObject.SetActive(target != menu);
+        PreviewBoss(target == menu ? BossKind.Tormentor : SceneCut.Boss);
         pageTime = 0;
+    }
+
+    // 포스터를 먼저 보여 주되 실제 전투할 보스는 선택을 확정할 때만 바꾼다.
+    void PreviewBoss(BossKind boss)
+    {
+        poster.Show(boss);
+        bossTitle.text = BossName(boss);
     }
 
     /// <summary>첫 화면을 그린 뒤 체스판이 드러나는 동안 로딩 시간과 실행 입력을 흘려보낸다.</summary>
@@ -124,6 +128,8 @@ public sealed class MenuScreen : MonoBehaviour
         Cut(ribbon, Band, -5, -6, 500, 64, Black);
         Cut(ribbon, Band, 0, 0, 481, 56, Red);
         subtitle = Label(ribbon, "T H E    T O R M E N T O R", 0, 2, 34, Paper, true);
+        bossTitle = Label(ribbon, "", 0, 2, 36, Paper);
+        bossTitle.gameObject.SetActive(false);
     }
 
     void ResultTitle()
@@ -131,30 +137,34 @@ public sealed class MenuScreen : MonoBehaviour
         var report = SceneCut.Last;
         Cut(title, Torn, 12, 65, 850, 235, report.won ? Red : Paper, 2);
         headline = Headline(title, report.won ? "VICTORY" : "DEFEAT", 0, 95, 774, 211, report.won ? Paper : Red, -1);
-        if (SceneCut.Rook)
+        var accent = report.won ? Gold : Red;
+        resultTag = Group(title, "Opponent", -62, 223, 0, 0, 3);
+        Cut(resultTag, Edge, 0, -4, 620, 75, Black);
+        Cut(resultTag, Band, -80, 0, 421, 62, Black);
+        Cut(resultTag, Check, -240, 0, 55, 23, accent, -3);
+        Label(resultTag, BossName(SceneCut.Boss), -56, 2, 34, Paper);
+        Cut(resultTag, Band, 197, -2, 181, 56, accent, -3);
+        string level = SceneCut.Level switch
         {
-            Cut(title, Band, -190, 214, 269, 54, Black, 4);
-            Label(title, "BIG ROOK", -190, 217, 35, Gold, true, 4);
-        }
+            Difficulty.Easy => "쉬움",
+            Difficulty.Hard => "어려움",
+            _ => "보통"
+        };
+        Label(resultTag, level, 197, 0, 28, report.won ? Black : Paper, false, -3);
         Cut(title, Check, 11, -16, 680, 26, Paper);
-        ribbon = Group(title, "Record", 0, -111, 0, 0, -4);
-        Cut(ribbon, Band, 0, 0, 739, 131, Black);
-        Cut(ribbon, Edge, -9, -68, 730, 14, Red);
+        ribbon = Group(title, "Record", 0, -119, 0, 0, -4);
+        Cut(ribbon, Band, 0, 0, 749, 148, Black);
+        Cut(ribbon, Edge, -9, -68, 730, 14, accent);
         int seconds = FloorToInt(report.time);
         void Stat(int x, string key, string value)
         {
-            Label(ribbon, key, x, 34, 22, Paper);
-            Label(ribbon, value, x, -16, 51, Gold, true);
+            Label(ribbon, key, x, 39, 24, Paper);
+            Label(ribbon, value, x, -7, 54, Gold, true);
         }
         Stat(-160, "전투 시간", $"{seconds / 60:00}:{seconds % 60:00}");
-        string enemy = SceneCut.Boss switch
-        {
-            BossKind.BigRook => "BIG ROOK HP",
-            BossKind.Omega => "오메가체스트론 체력",
-            _ => "거신병 체력"
-        };
-        Stat(160, report.won ? "남은 체력" : enemy, report.won ? report.health.ToString() : report.enemy + "%");
-        Panel(ribbon, 0, 1, 4, 75, Red, -13);
+        Stat(160, report.won ? "남은 체력" : "보스 체력", (report.won ? report.health : report.enemy) + "%");
+        Panel(ribbon, 0, 1, 4, 85, accent, -13);
+        healthStrip = Meter(ribbon, 160, -49, 198, 7, accent);
     }
 
     void Update()
@@ -185,6 +195,7 @@ public sealed class MenuScreen : MonoBehaviour
         }
         else if (current == bosses)
         {
+            if (!bosses.IsBack(bosses.Focus)) PreviewBoss((BossKind)bosses.Focus);
             if (bosses.IsBack(pick) || keys?.escapeKey.wasPressedThisFrame == true) SwitchMenu(menu);
             else if (pick >= 0)
             {
@@ -287,7 +298,14 @@ public sealed class MenuScreen : MonoBehaviour
         stamp.localScale = Vector3.one * (seal * (1 + .045f * Sin(5.2f * time)));
         float band = Ink.Pop((time - .16f) / .23f);
         ribbon.localScale = new Vector3(band, 1, 1);
-        if (result) return;
+        if (result)
+        {
+            float show = Clamp01((time - .09f) / .22f);
+            resultTag.anchoredPosition = new Vector2(-62 - 520 * (1 - Ink.Pop(show)), 223);
+            int percent = SceneCut.Last.won ? SceneCut.Last.health : SceneCut.Last.enemy;
+            healthStrip.localScale = new Vector3(percent * .01f * SmoothStep(0, 1, (time - .32f) / .44f), 1, 1);
+            return;
+        }
 
         float second = Ink.Pop((time - .07f) / .25f);
         mate.anchoredPosition = new Vector2(44 - 228 * (1 - second), -56 - 174 * (1 - second) - 3 * sway);

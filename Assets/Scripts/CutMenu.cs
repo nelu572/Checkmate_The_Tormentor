@@ -19,6 +19,7 @@ public sealed class CutMenu
     readonly Row[] rows;
     readonly Transform panel;
     public bool IsSubmenu { get; set; }
+    public int Focus => focus;
     readonly CombatAudio sound;
     int focus;
     float focusTime;

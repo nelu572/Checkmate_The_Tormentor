@@ -9,6 +9,7 @@ Shader "Checkmate/CourtPrint"
         _Shake ("Shake", Vector) = (0,0,0,0)
         _Scroll ("Scroll", Float) = 0
         _Page ("Page", Float) = 0
+        _Swap ("Swap", Float) = 0
     }
     SubShader
     {
@@ -24,7 +25,7 @@ Shader "Checkmate/CourtPrint"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
 
             TEXTURE2D(_MainTex); SAMPLER(sampler_MainTex);
-            float _Enter, _Print, _Page, _Scroll;
+            float _Enter, _Print, _Page, _Scroll, _Swap;
             float2 _Shift, _Shake;
             struct Screen { float4 positionCS : SV_POSITION; float2 uv : TEXCOORD0; };
             Screen Vert(float3 vertex : POSITION, float2 uv : TEXCOORD0)
@@ -102,10 +103,12 @@ Shader "Checkmate/CourtPrint"
                 }
                 bg = lerp(bg, paper, Rule(band, 3));
 
-                float height = lerp(size.y, _Page == 0 ? 1426 : 1230, _Enter);
+                // 선택 직후 기물만 비스듬히 밀어 넣고 포스터의 체크무늬는 고정한다.
+                float punch = _Swap * _Swap;
+                float height = lerp(size.y, _Page == 0 ? 1426 : 1230, _Enter) * (1 + .055 * punch);
                 float2 pixel = 1 / (height * float2(1.2, 1));
                 float2 seat = lost ? float2(522, -99) : won ? float2(405, -32) : float2(422, -100);
-                float2 uv = (p - seat * _Enter - _Shift) * pixel + .5;
+                float2 uv = (p - seat * _Enter - _Shift - float2(126, 37) * punch) * pixel + .5;
                 half4 art = SamplePiece(uv);
                 half4 up = SamplePiece(uv + float2(0,2) * pixel);
                 half4 left = SamplePiece(uv - float2(2,0) * pixel);
@@ -114,6 +117,8 @@ Shader "Checkmate/CourtPrint"
                 // 흰 외곽선과 배경의 사선이 만나는 곳은 검은 잉크로 구분한다.
                 float shadow = SamplePiece(uv + float2(-21,18)*pixel).a;
                 float rim = SamplePiece(uv + float2(19,-16)*pixel).a;
+                if (_Swap > 0 && SamplePiece(uv + float2(70, 19) * _Swap * pixel).a > .5)
+                    bg = yellow;
                 if (max(shadow, rim) > .5) bg = lerp(ink, bg, divider);
                 if (border > .5) bg = paper;
                 if (art.a > .2)

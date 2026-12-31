@@ -54,8 +54,6 @@ public sealed class DuelUI : MonoBehaviour
         }
     }
 
-    static string BossName => SceneCut.Rook ? "BIG ROOK" : SceneCut.Omega ? "오메가체스트론" : "체크메이트의 거신병";
-
     RectTransform waistBar, waistFill;
     readonly TargetMark[] marks = new TargetMark[4];
     readonly PaperCut[] brokenPawns = new PaperCut[Tormentor.PawnGoal];
@@ -73,8 +71,8 @@ public sealed class DuelUI : MonoBehaviour
     PaperCut[] couplings;
     RectTransform singleHealth, pairHealth;
     UnitBar knightBar, drillBar;
-    RectTransform reticle, hitMarker, crown, king, alert, guard, upper, lower, banner, pauseSheet, pauseTitle;
-    CanvasGroup hudGroup, pause, cinema, reveal;
+    RectTransform reticle, hitMarker, crown, king, alert, guard, upper, lower, banner, skipTag, pauseSheet, pauseTitle;
+    CanvasGroup hudGroup, pause, cinema, reveal, skipGroup;
     Text hpText, phase, status, shotTitle, shotCaption, hpLoss;
     Image hitTint, injury;
     PaperCut edge, bowIcon, swordIcon;
@@ -113,7 +111,7 @@ public sealed class DuelUI : MonoBehaviour
         var tag = Group(singleHealth, "Name", -206, 37, 0, 0, 3);
         Cut(tag, Band, 0, -2, 326, 48, Black);
         Cut(tag, Check, 126, 7, 42, 21, Red);
-        Label(tag, BossName, -21, 2, 25, Paper, SceneCut.Rook);
+        Label(tag, BossName(SceneCut.Boss), -21, 2, 25, Paper);
         damageTrail = Meter(singleHealth, 0, 0, 814, 19, Paper);
         enemy = Cut(damageTrail.parent, Band, -407, 0, 814, 19, Red);
         enemy.rectTransform.pivot = new Vector2(0, .5f);
@@ -415,6 +413,18 @@ public sealed class DuelUI : MonoBehaviour
         lower.anchorMin = Vector2.zero;
         lower.anchorMax = Vector2.right;
         lower.pivot = new Vector2(.5f, 0);
+
+        skipTag = Group(film, "Skip");
+        skipTag.anchorMin = skipTag.anchorMax = new Vector2(.5f, 0);
+        skipGroup = skipTag.gameObject.AddComponent<CanvasGroup>();
+        Cut(skipTag, Edge, -15, -27, 239, 14, Red, 1);
+        Cut(skipTag, Band, -6, -1, 211, 54, Black);
+        Cut(skipTag, Band, -76, 2, 63, 59, Red, -4);
+        Label(skipTag, "F", -76, 2, 39, Paper, true, -4);
+        Label(skipTag, "스킵", 1, 0, 30, Paper);
+        Cut(skipTag, Pointer, 52, 0, 18, 23, Paper);
+        Cut(skipTag, Pointer, 67, 0, 18, 23, Paper);
+
         banner = Group(film, "Reveal", 0, 0, 0, 0, 5);
         banner.anchorMin = banner.anchorMax = Vector2.zero;
         reveal = banner.gameObject.AddComponent<CanvasGroup>();
@@ -422,9 +432,8 @@ public sealed class DuelUI : MonoBehaviour
         Cut(banner, Edge, 22, -58, 770, 32, Red);
         Cut(banner, Check, 193, 56, 216, 36, Paper);
         Cut(banner, Band, -132, 55, 335, 48, Red);
-        shotTitle = Label(banner, BossName, -34, -5, 54, Paper, SceneCut.Rook);
-        string caption = SceneCut.Rook ? "P H A S E   I" : SceneCut.Omega ? "OMEGA CHESSTRON" : "THE TORMENTOR";
-        shotCaption = Label(banner, caption, -133, 57, 33, Paper, true);
+        shotTitle = Label(banner, BossName(SceneCut.Boss), -34, -5, 54, Paper);
+        shotCaption = Label(banner, "P H A S E   I", -133, 57, 33, Paper, true);
     }
 
     void BuildPause(Transform canvas, CombatAudio sound)
@@ -472,10 +481,25 @@ public sealed class DuelUI : MonoBehaviour
         float letterbox = SmoothStep(0, 1, Min(progress, 1 - progress) * 16);
         upper.anchoredPosition = Vector2.up * (1 - letterbox) * 90;
         lower.anchoredPosition = Vector2.down * (1 - letterbox) * 90;
+
+        // 긴 분리 연출에서도 스킵 안내는 짧게 들어왔다가 빠진다.
+        bool split = phaseTwo && SceneCut.Omega;
+        float slide = split ? .03f : .07f;
+        float enter = InverseLerp(slide, 2 * slide, progress);
+        float exit = SmoothStep(0, 1, InverseLerp(1 - slide, 1, progress));
+        skipGroup.alpha = SmoothStep(0, 1, enter * 3) * (1 - exit);
+
+        // 컷신 진행도에 맞춰 흔들면 일시정지 후에도 같은 자세에서 이어진다.
+        float sway = progress * (split ? 9f : 3.5f) * 2 * PI;
+        float weight = SmoothStep(0, 1, enter) * (1 - exit);
+        float x = 6 + (Ink.Pop(enter) - 1 + exit) * 92;
+        skipTag.anchoredPosition = new Vector2(x, 152 + 2.5f * weight * Cos(sway));
+        skipTag.localRotation = Quaternion.Euler(0, 0, 5 + 2.6f * weight * Sin(sway));
+
         float start = phaseTwo ? .36f : .54f;
         float end = phaseTwo ? .79f : .94f;
         // 두 기체가 분리된 뒤에 자막을 띄운다.
-        if (phaseTwo && SceneCut.Omega)
+        if (split)
         {
             start = .68f;
             end = .93f;
