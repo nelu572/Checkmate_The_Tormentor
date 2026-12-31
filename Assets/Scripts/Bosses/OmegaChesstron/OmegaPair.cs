@@ -67,7 +67,7 @@ internal sealed class OmegaPair
 
     public OmegaPair(Transform parent)
     {
-        model = Object.Instantiate(Resources.Load<GameObject>("OmegaPair"), parent, false);
+        model = Object.Instantiate(Resources.Load<GameObject>("Models/OmegaPair"), parent, false);
         var joints = new Dictionary<string, Transform>();
         foreach (var t in model.GetComponentsInChildren<Transform>()) joints[t.name] = t;
         DrillRoot = joints["KnightRoot"];

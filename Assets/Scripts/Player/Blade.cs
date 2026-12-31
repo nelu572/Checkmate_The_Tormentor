@@ -5,7 +5,7 @@ using UnityEngine.Rendering;
 /// <summary>1인칭 검술 리그와 검 끝을 따라 생기는 잔상이다.</summary>
 public sealed class Blade : MonoBehaviour
 {
-    const string Asset = "Duelist_Rig";
+    const string Asset = "Models/Duelist_Rig";
     const int Samples = 18;
     const int PathSteps = 40;
     // 43프레임 길이의 클립에서 실제로 날이 지나가는 구간이다.
@@ -62,7 +62,7 @@ public sealed class Blade : MonoBehaviour
 
     void ApplyMaterials()
     {
-        var steel = Resources.Load<Shader>("BladeSteel");
+        var steel = Resources.Load<Shader>("Shaders/BladeSteel");
         Material Metal(Color tint)
         {
             var mat = new Material(steel);

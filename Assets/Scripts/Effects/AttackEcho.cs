@@ -35,7 +35,7 @@ public sealed class AttackEcho : System.IDisposable
         bones = skin.bones;
         bind = skin.sharedMesh.bindposes;
         root = Forge.Group(rig.transform, "Attack echo", Vector3.zero);
-        ink = new Material(Resources.Load<Shader>("AttackEcho"));
+        ink = new Material(Resources.Load<Shader>("Shaders/AttackEcho"));
         silhouette = Silhouette(skin.sharedMesh);
         for (int i = 0; i < prints.Length; i++)
         {
@@ -251,7 +251,7 @@ internal sealed class AttackStrokes : System.IDisposable
             indices[t + 5] = v + 3;
         }
         streaks = new Mesh { name = "Impact strokes", vertices = vertices, triangles = indices };
-        light = new Material(Resources.Load<Shader>("AttackEchoStroke"));
+        light = new Material(Resources.Load<Shader>("Shaders/AttackEchoStroke"));
         strokes = AttackEcho.Layer(root, streaks, light);
     }
 

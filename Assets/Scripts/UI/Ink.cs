@@ -80,7 +80,7 @@ public static class Ink
 #if UNITY_WEBGL
         // 브라우저에서는 운영체제의 한글 글꼴을 직접 불러올 수 없다.
         if (!korean)
-            display = korean = Resources.Load<Font>("CheckmateUI");
+            display = korean = Resources.Load<Font>("Fonts/CheckmateUI");
 #else
         if (!display)
             display = Font.CreateDynamicFontFromOSFont(new[] { "Impact", "Haettenschweiler", "Arial Black", "Arial" }, 120);

@@ -14,7 +14,7 @@ public sealed class TormentorRig : MonoBehaviour
     }
 
     public const float Fps = 60;
-    const string Asset = "Tormentor_Rig_v10";
+    const string Asset = "Models/Tormentor_Rig_v10";
     readonly Dictionary<Motion, AnimationClip> clips = new();
     GameObject model;
     Transform root;
@@ -58,7 +58,7 @@ public sealed class TormentorRig : MonoBehaviour
     {
         model = Forge.CreateAnimatedModel(Asset, transform);
         LoadClips(Asset);
-        LoadClips("TormentorWake");
+        LoadClips("Models/TormentorWake");
 
         skin = model.GetComponentInChildren<SkinnedMeshRenderer>();
         root = skin.rootBone;
@@ -262,7 +262,7 @@ public sealed class TormentorRig : MonoBehaviour
 /// <summary>한 보스의 발과 기물에 공통 메시와 재질로 접지 그림자를 만든다.</summary>
 internal sealed class ContactShadows : System.IDisposable
 {
-    readonly Material shade = new(Resources.Load<Shader>("ContactShadow"));
+    readonly Material shade = new(Resources.Load<Shader>("Shaders/ContactShadow"));
     readonly Mesh plane = new()
     {
         name = "Contact",

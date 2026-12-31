@@ -96,7 +96,7 @@ public sealed class Duel : MonoBehaviour
     {
         var shaders = new ShaderVariantCollection();
         void Add(string name) => shaders.Add(new ShaderVariantCollection.ShaderVariant(
-            Resources.Load<Shader>(name), PassType.Normal));
+            Resources.Load<Shader>("Shaders/" + name), PassType.Normal));
 
         Add("CombatWarning");
         Add("CourtBoundary");

@@ -22,8 +22,9 @@ internal sealed class OmegaRig
 
     public OmegaRig(Transform parent, string asset)
     {
-        model = Forge.CreateAnimatedModel(asset, parent);
-        foreach (var clip in Resources.LoadAll<AnimationClip>(asset))
+        string path = "Models/" + asset;
+        model = Forge.CreateAnimatedModel(path, parent);
+        foreach (var clip in Resources.LoadAll<AnimationClip>(path))
         {
             string name = clip.name.Substring(clip.name.LastIndexOf('|') + 1);
             clips[name.Substring(name.IndexOf('_') + 1)] = clip;
@@ -161,7 +162,7 @@ internal sealed class OmegaRig
 
     void BuildShadows(string asset)
     {
-        var shade = new Material(Resources.Load<Shader>("ContactShadow"));
+        var shade = new Material(Resources.Load<Shader>("Shaders/ContactShadow"));
         var plane = new Mesh
         {
             name = "Contact",

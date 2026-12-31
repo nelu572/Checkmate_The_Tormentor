@@ -37,7 +37,7 @@ public sealed class Court : MonoBehaviour
         Vector3[] corners = {
             new(-edge, 0, -edge), new(-edge, 0, edge), new(edge, 0, edge), new(edge, 0, -edge)
         };
-        var veneer = new Material(Resources.Load<Shader>("Board"));
+        var veneer = new Material(Resources.Load<Shader>("Shaders/Board"));
         veneer.SetTexture("_Grain", ChessWood.Grain());
         veneer.SetFloat("_PlayerLimit", PlayerLimit);
         Forge.MeshPart(transform, "Inlaid veneer", corners, new[] { 0, 1, 2, 0, 2, 3 }, veneer);
@@ -62,7 +62,7 @@ public sealed class Court : MonoBehaviour
     {
         const float edge = PlayerLimit + .5f;
         var root = Forge.Group(transform, "Court boundary", Vector3.zero);
-        var material = new Material(Resources.Load<Shader>("CourtBoundary"));
+        var material = new Material(Resources.Load<Shader>("Shaders/CourtBoundary"));
         material.SetFloat("_PlayerLimit", PlayerLimit);
         Vector3[] vertices = {
             new(-edge, 0, edge), new(-edge, 4, edge), new(edge, 4, edge), new(edge, 0, edge)

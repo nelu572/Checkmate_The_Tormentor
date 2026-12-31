@@ -51,7 +51,7 @@ public sealed class CombatEffects : MonoBehaviour
         BuildFragments(new[] { Forge.Mat("FF9528", 0, .25f, 3), white, walnut, Forge.Mat("F5C88B", 0, .38f, .12f) });
 
         warning = new MaterialPropertyBlock();
-        var material = new Material(Resources.Load<Shader>("CombatWarning"));
+        var material = new Material(Resources.Load<Shader>("Shaders/CombatWarning"));
         Vector3[] corners = { new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1), new(1, 0, -1) };
         var zone = Forge.MeshPart(transform, "Impact area", corners, new[] { 0, 1, 2, 0, 2, 3 }, material);
         zones.Add(zone.GetComponent<MeshRenderer>());

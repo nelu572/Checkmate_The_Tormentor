@@ -13,7 +13,7 @@ internal sealed class OmegaBlast
 
     public OmegaBlast(Transform parent)
     {
-        material = new Material(Resources.Load<Shader>("OmegaBlast"));
+        material = new Material(Resources.Load<Shader>("Shaders/OmegaBlast"));
         var sphere = Resources.GetBuiltinResource<Mesh>("Sphere.fbx");
         var directions = sphere.vertices;
         var indices = sphere.triangles;

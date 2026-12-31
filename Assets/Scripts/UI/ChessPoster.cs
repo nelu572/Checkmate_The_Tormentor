@@ -14,7 +14,7 @@ public sealed class ChessPoster : System.IDisposable
         cover = Ink.Full(canvas, "Cover art").gameObject.AddComponent<RawImage>();
         cover.enabled = false;
         cover.raycastTarget = false;
-        print = new Material(Resources.Load<Shader>("CourtPrint"));
+        print = new Material(Resources.Load<Shader>("Shaders/CourtPrint"));
         print.SetFloat("_Page", results ? victory ? 1 : 2 : 0);
         cover.material = print;
         shown = results ? SceneCut.Boss : BossKind.Tormentor;

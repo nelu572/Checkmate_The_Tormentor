@@ -11,7 +11,7 @@ import bpy
 from mathutils import Matrix, Vector
 
 SOURCE = Path(__file__).resolve().parent
-OUTPUT = SOURCE.parents[1] / "Assets/Resources/BigRook.bytes"
+OUTPUT = SOURCE.parents[1] / "Assets/Resources/Models/BigRook.bytes"
 if "--" in sys.argv:
     OUTPUT = Path(sys.argv[sys.argv.index("--") + 1])
 # 블렌더의 정면 -Y, 위쪽 +Z를 유니티의 정면 +Z, 위쪽 +Y로 옮긴다.

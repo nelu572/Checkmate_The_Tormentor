@@ -41,7 +41,7 @@ public static class ChessWood
 
     public static Material Material(string hex, float gloss = .52f)
     {
-        if (!lacquer) lacquer = Resources.Load<Shader>("TurnedWood");
+        if (!lacquer) lacquer = Resources.Load<Shader>("Shaders/TurnedWood");
         ColorUtility.TryParseHtmlString(hex.StartsWith("#") ? hex : "#" + hex, out Color tone);
         var wood = new Material(lacquer) { name = "Lacquer " + hex };
         wood.SetTexture("_Grain", Grain());

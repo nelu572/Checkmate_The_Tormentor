@@ -50,7 +50,7 @@ public sealed class SceneCut : System.IDisposable
     {
         mask = Ink.Full(canvas, "Scene cut").gameObject.AddComponent<RawImage>();
         mask.raycastTarget = false;
-        print = new Material(Resources.Load<Shader>("SceneCut"));
+        print = new Material(Resources.Load<Shader>("Shaders/SceneCut"));
         mask.material = print;
         print.SetFloat("_Slide", 1);
     }

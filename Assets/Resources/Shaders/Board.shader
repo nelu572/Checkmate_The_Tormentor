@@ -19,7 +19,7 @@ Shader "Checkmate/Board"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/RealtimeLights.hlsl"
-            #include "../Shaders/WoodNoise.hlsl"
+            #include "Assets/Shaders/WoodNoise.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
                 float _PlayerLimit;

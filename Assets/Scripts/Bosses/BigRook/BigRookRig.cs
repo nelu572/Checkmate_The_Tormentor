@@ -63,7 +63,7 @@ public sealed class BigRookRig : IDisposable
     public BigRookRig(Transform parent)
     {
         model = Forge.Group(parent, "Big Rook", Vector3.zero);
-        var data = Resources.Load<TextAsset>("BigRook");
+        var data = Resources.Load<TextAsset>("Models/BigRook");
         using var stream = new GZipStream(new MemoryStream(data.bytes), CompressionMode.Decompress);
         using var buffer = new MemoryStream();
         stream.CopyTo(buffer);

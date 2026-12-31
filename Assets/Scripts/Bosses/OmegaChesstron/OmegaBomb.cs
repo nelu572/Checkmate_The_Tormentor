@@ -89,7 +89,7 @@ internal sealed class OmegaBomb
                 Quaternion.Euler(0, i * 120, 55);
         shadow = Forge.MeshPart(Target, "Contact",
             new Vector3[] { new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1), new(1, 0, -1) },
-            new[] { 0, 1, 2, 0, 2, 3 }, new Material(Resources.Load<Shader>("ContactShadow")));
+            new[] { 0, 1, 2, 0, 2, 3 }, new Material(Resources.Load<Shader>("Shaders/ContactShadow")));
         shadow.localPosition = Vector3.down * Size;
         shadow.localScale = Vector3.one * 1.65f;
         shadow.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;

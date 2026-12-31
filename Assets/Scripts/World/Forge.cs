@@ -22,7 +22,7 @@ public static class Forge
         if (materials.TryGetValue(key, out var existing) && existing) return existing;
 
         ColorUtility.TryParseHtmlString(hex.StartsWith("#") ? hex : "#" + hex, out Color color);
-        if (!gilded) gilded = Resources.Load<Material>("Gilded");
+        if (!gilded) gilded = Resources.Load<Material>("Materials/Gilded");
         var mat = new Material(gilded) { name = hex };
         mat.DisableKeyword("_EMISSION");
         mat.SetColor("_EmissionColor", Color.black);

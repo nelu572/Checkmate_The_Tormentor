@@ -48,7 +48,7 @@ public sealed class Bow : MonoBehaviour
 
     public void Build()
     {
-        var metal = Resources.Load<Shader>("BladeSteel");
+        var metal = Resources.Load<Shader>("Shaders/BladeSteel");
         Material Metal(Color tint)
         {
             var mat = new Material(metal);
@@ -75,7 +75,7 @@ public sealed class Bow : MonoBehaviour
     void BuildGrip()
     {
         var arm = Forge.Group(transform, "Right arm", Vector3.zero);
-        var model = Instantiate(Resources.Load<GameObject>("Duelist_Rig"), arm, false);
+        var model = Instantiate(Resources.Load<GameObject>("Models/Duelist_Rig"), arm, false);
         foreach (var skin in model.GetComponentsInChildren<SkinnedMeshRenderer>())
         {
             var slots = skin.sharedMaterials;

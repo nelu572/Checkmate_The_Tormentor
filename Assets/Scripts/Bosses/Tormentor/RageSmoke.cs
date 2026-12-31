@@ -18,7 +18,7 @@ public sealed class RageSmoke : System.IDisposable
 
     internal RageSmoke(Transform parent)
     {
-        material = new Material(Resources.Load<Shader>("RageSmoke"));
+        material = new Material(Resources.Load<Shader>("Shaders/RageSmoke"));
         noise = new Texture2D(64, 64, TextureFormat.RGBA32, false, true);
         var pixels = new byte[64 * 64 * 4];
         new System.Random(914).NextBytes(pixels);

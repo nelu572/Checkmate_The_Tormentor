@@ -158,7 +158,7 @@ html,body{margin:0;overflow:hidden;background:#08070d;width:100%;height:100%}
                 "\n      canvas.addEventListener(\"pointerdown\", ()=>canvas.focus());");
             File.WriteAllText(index, html);
         }
-        File.Copy("Assets/Resources/CheckmateUI-OFL.txt", Path.Combine(folder, "CheckmateUI-OFL.txt"), true);
+        File.Copy("Assets/Resources/Fonts/CheckmateUI-OFL.txt", Path.Combine(folder, "CheckmateUI-OFL.txt"), true);
 
         string next = release + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
