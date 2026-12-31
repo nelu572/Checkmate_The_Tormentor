@@ -3,7 +3,6 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 public enum Difficulty { Easy, Normal, Hard }
-public enum BossKind { Tormentor, BigRook, Omega }
 
 /// <summary>한 판의 결과를 전달하고, 체스판이 화면을 덮은 순간에만 씬을 교체한다.</summary>
 public sealed class SceneCut : System.IDisposable
@@ -13,16 +12,9 @@ public sealed class SceneCut : System.IDisposable
     public static bool Retry { get; private set; }
     public static bool Returning { get; private set; }
     public static BossKind Boss { get; private set; }
-    public static bool Rook => Boss == BossKind.BigRook;
-    public static bool Omega => Boss == BossKind.Omega;
     public static bool StartInPhaseTwo { get; private set; }
     public static Difficulty Level { get; private set; }
-    static string PhaseTwoKey => Boss switch
-    {
-        BossKind.BigRook => "BigRook.ReachedPhaseTwo",
-        BossKind.Omega => "OmegaChesstron.ReachedPhaseTwo",
-        _ => "Tormentor.ReachedPhaseTwo"
-    };
+    static string PhaseTwoKey => BossCatalog.Get(Boss).PhaseTwoKey;
     public static bool CanStartSecondPhase => PlayerPrefs.GetInt(PhaseTwoKey) == 1;
 
     readonly RawImage mask;

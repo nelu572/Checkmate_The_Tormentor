@@ -66,15 +66,20 @@ public sealed class CutMenu
     {
         panel.gameObject.SetActive(progress > 0);
         if (progress <= 0) return;
+
+        // 뒤로 버튼을 포함해 네 줄까지는 원래 크기와 등장 간격을 유지한다.
+        float fit = 3f / Max(3, rows.Length - 1);
         if (IsSubmenu)
-            panel.localScale = Vector3.one * (.85f * Ink.Pop(progress));
+            panel.localScale = Vector3.one * (.85f * fit * Ink.Pop(progress));
+        float stagger = .16f * fit;
+
         focusTime += Time.unscaledDeltaTime;
         float beat = .5f - .5f * Cos(7.3f * focusTime);
         for (int i = 0; i < rows.Length; i++)
         {
             ref var row = ref rows[i];
-            float delay = .16f * i;
-            float t = InverseLerp(delay, .98f - .16f * (rows.Length - 1 - i), progress);
+            float delay = stagger * i;
+            float t = InverseLerp(delay, .98f - stagger * (rows.Length - 1 - i), progress);
             float slide = 1 - Pow(1 - t, 3);
             bool selected = i == focus;
             row.weight = Lerp(row.weight, selected ? 1 : 0, 1 - Exp(-27 * Time.unscaledDeltaTime));

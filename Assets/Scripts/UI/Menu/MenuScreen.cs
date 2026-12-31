@@ -50,8 +50,10 @@ public sealed class MenuScreen : MonoBehaviour
         if (!result)
         {
             difficulty = SceneCut.Level;
-            bosses = Submenu("보스 선택", BossName(BossKind.Tormentor), BossName(BossKind.BigRook),
-                BossName(BossKind.Omega), "뒤로");
+            var names = new string[BossCatalog.All.Count + 1];
+            for (int i = 0; i < BossCatalog.All.Count; i++) names[i] = BossCatalog.All[i].DisplayName;
+            names[^1] = "뒤로";
+            bosses = Submenu("보스 선택", names);
             levels = Submenu("난이도 선택", "쉬움", "보통", "어려움", "뒤로");
         }
         stamp = Group(controls, "Seal", 859, 442, 0, 0, -11);
@@ -79,18 +81,18 @@ public sealed class MenuScreen : MonoBehaviour
     void SwitchMenu(CutMenu target)
     {
         next = target;
-        next.Reset(target == levels ? (int)difficulty : target == bosses ? (int)SceneCut.Boss : 0);
+        next.Reset(target == levels ? (int)difficulty : target == bosses ? BossCatalog.IndexOf(SceneCut.Boss) : 0);
         subtitle.gameObject.SetActive(target == menu);
         bossTitle.gameObject.SetActive(target != menu);
-        PreviewBoss(target == menu ? BossKind.Tormentor : SceneCut.Boss);
+        PreviewBoss(BossCatalog.Get(target == menu ? BossKind.Tormentor : SceneCut.Boss));
         pageTime = 0;
     }
 
     // 포스터를 먼저 보여 주되 실제 전투할 보스는 선택을 확정할 때만 바꾼다.
-    void PreviewBoss(BossKind boss)
+    void PreviewBoss(BossDefinition boss)
     {
         poster.Show(boss);
-        bossTitle.text = BossName(boss);
+        bossTitle.text = boss.DisplayName;
     }
 
     /// <summary>첫 화면을 그린 뒤 체스판이 드러나는 동안 로딩 시간과 실행 입력을 흘려보낸다.</summary>
@@ -142,7 +144,7 @@ public sealed class MenuScreen : MonoBehaviour
         Cut(resultTag, Edge, 0, -4, 620, 75, Black);
         Cut(resultTag, Band, -80, 0, 421, 62, Black);
         Cut(resultTag, Check, -240, 0, 55, 23, accent, -3);
-        Label(resultTag, BossName(SceneCut.Boss), -56, 2, 34, Paper);
+        Label(resultTag, BossCatalog.Get(SceneCut.Boss).DisplayName, -56, 2, 34, Paper);
         Cut(resultTag, Band, 197, -2, 181, 56, accent, -3);
         string level = SceneCut.Level switch
         {
@@ -195,11 +197,11 @@ public sealed class MenuScreen : MonoBehaviour
         }
         else if (current == bosses)
         {
-            if (!bosses.IsBack(bosses.Focus)) PreviewBoss((BossKind)bosses.Focus);
+            if (!bosses.IsBack(bosses.Focus)) PreviewBoss(BossCatalog.All[bosses.Focus]);
             if (bosses.IsBack(pick) || keys?.escapeKey.wasPressedThisFrame == true) SwitchMenu(menu);
             else if (pick >= 0)
             {
-                SceneCut.SelectBoss((BossKind)pick);
+                SceneCut.SelectBoss(BossCatalog.All[pick].Kind);
                 SwitchMenu(levels);
             }
         }

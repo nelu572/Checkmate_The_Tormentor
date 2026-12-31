@@ -165,7 +165,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   view: {fileID: 1406294885}
   sword: {fileID: 533532003}
-  rig: {fileID: 430416674}
+  bossRoot: {fileID: 430416673}
   court: {fileID: 815149486}
   sky: {fileID: 4800000, guid: 1efb2170ebb36cf4bbb72db7c9469b9d, type: 3}
 --- !u!1 &430416672
@@ -177,9 +177,8 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 430416673}
-  - component: {fileID: 430416674}
   m_Layer: 0
-  m_Name: The Tormentor
+  m_Name: Boss
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -200,18 +199,6 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!114 &430416674
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 430416672}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 74df21d35f9a92943ba9fc34b4b26b92, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: 
 --- !u!1 &533532001
 GameObject:
   m_ObjectHideFlags: 0

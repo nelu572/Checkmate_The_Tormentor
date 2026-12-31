@@ -12,13 +12,6 @@ public static class Ink
     public static readonly Vector2 Middle = new(.5f, .5f);
     static Font display, korean;
 
-    public static string BossName(BossKind boss) => boss switch
-    {
-        BossKind.BigRook => "빅룩",
-        BossKind.Omega => "오메가 체스트론",
-        _ => "거신병"
-    };
-
     // 끝 위치를 살짝 지나쳤다가 되돌아오는 한 번의 반동이다.
     public static float Pop(float progress)
     {

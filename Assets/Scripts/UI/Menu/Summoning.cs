@@ -48,7 +48,7 @@ public sealed class Summoning
         rig.transform.rotation = Quaternion.Euler(0, 166.5f, 0);
         rig.Build();
         rig.Sample(TormentorRig.Motion.Idle, 0, true);
-        shots = new DuelCamera(view, rig, court.AddComponent<Volume>());
+        shots = new DuelCamera(view, rig.transform, court.AddComponent<Volume>());
 
         var bones = rig.Bones;
         pieces = new Flight[bones.Length];

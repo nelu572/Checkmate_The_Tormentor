@@ -17,17 +17,21 @@ public sealed class ChessPoster : System.IDisposable
         print = new Material(Resources.Load<Shader>("Shaders/CourtPrint"));
         print.SetFloat("_Page", results ? victory ? 1 : 2 : 0);
         cover.material = print;
-        shown = results ? SceneCut.Boss : BossKind.Tormentor;
-        string pose = results ? victory ? "Win" : "Loss" : "";
-        // PieceInk로 구운 명암·깊이·면 방향·마스크를 CourtPrint에서 판화로 합성한다.
-        cover.texture = Resources.Load<Texture2D>($"Posters/{shown}{pose}");
+        var boss = BossCatalog.Get(results ? SceneCut.Boss : BossKind.Tormentor);
+        SetCover(boss, results ? victory ? "Win" : "Loss" : "");
     }
 
-    public void Show(BossKind boss)
+    void SetCover(BossDefinition boss, string pose)
     {
-        if (shown == boss) return;
-        shown = boss;
-        cover.texture = Resources.Load<Texture2D>($"Posters/{boss}");
+        shown = boss.Kind;
+        // PieceInk로 구운 명암·깊이·면 방향·마스크를 CourtPrint에서 판화로 합성한다.
+        cover.texture = Resources.Load<Texture2D>($"Posters/{boss.Poster}{pose}");
+    }
+
+    public void Show(BossDefinition boss)
+    {
+        if (shown == boss.Kind) return;
+        SetCover(boss, "");
         swap = 1;
     }
 
