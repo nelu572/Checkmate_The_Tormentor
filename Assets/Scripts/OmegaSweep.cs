@@ -44,7 +44,7 @@ internal sealed class OmegaSweep
         rightRook = Rook(walnut);
         for (int i = 0; i < pawns.Length; i++)
         {
-            pawns[i] = ChessWood.Make(root, "pawn", Height + Radius, i % 2 == 0 ? walnut : ivory);
+            pawns[i] = ChessWood.Make(root, "pawn", Height + Radius, i % 2 == 0 ? walnut : ivory, sides: 24);
             pawns[i].localScale = new Vector3(1.18f, Height + Radius, 1.18f);
         }
 

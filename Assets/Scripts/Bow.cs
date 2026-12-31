@@ -115,7 +115,7 @@ public sealed class Bow : MonoBehaviour
         var axis = Quaternion.Euler(90, 0, 0);
         Forge.Ring(seal, Vector3.zero, .007f, .027f, .029f, brass, 24).localRotation = axis;
         Forge.Ring(seal, Vector3.back * .004f, .003f, .023f, .023f, ebony, 24).localRotation = axis;
-        var king = ChessWood.Make(seal, "king", .036f, ivory);
+        var king = ChessWood.Make(seal, "king", .036f, ivory, sides: 24);
         king.localPosition = new Vector3(0, -.017f, -.006f);
         king.localScale = new Vector3(.036f, .036f, .008f);
     }

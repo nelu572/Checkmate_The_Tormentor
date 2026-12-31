@@ -24,6 +24,7 @@ public sealed class BigRookRig : IDisposable
     sealed class Clip
     {
         public int last;
+        public bool constant = true;
         public readonly Dictionary<string, (Transform part, Key[] keys)> tracks = new();
     }
 
@@ -57,6 +58,7 @@ public sealed class BigRookRig : IDisposable
     readonly Material[] materials = new Material[10];
     Motion current;
     Clip active;
+    bool reuseIdle;
 
     public BigRookRig(Transform parent)
     {
@@ -105,6 +107,7 @@ public sealed class BigRookRig : IDisposable
             {
                 var part = bones[reader.ReadInt32()];
                 var keys = new Key[reader.ReadInt32()];
+                if (keys.Length > 1) clip.constant = false;
                 for (int k = 0; k < keys.Length; k++)
                 {
                     keys[k].position = ReadPoint(reader);
@@ -337,6 +340,12 @@ public sealed class BigRookRig : IDisposable
 
     static void Apply(Transform part, Key from, Key to, float t)
     {
+        if (t == 0)
+        {
+            part.SetLocalPositionAndRotation(from.position, from.rotation);
+            part.localScale = from.scale;
+            return;
+        }
         part.SetLocalPositionAndRotation(Vector3.Lerp(from.position, to.position, t),
             Quaternion.Slerp(from.rotation, to.rotation, t));
         part.localScale = Vector3.Lerp(from.scale, to.scale, t);
@@ -344,6 +353,9 @@ public sealed class BigRookRig : IDisposable
 
     public void Sample(Motion motion, float frame)
     {
+        // 대기 자세가 한 키로 고정돼 있고 파손 연출로 바뀌지 않았다면 본을 다시 배치할 필요가 없다.
+        if (reuseIdle && motion == current && frame > 0) return;
+
         if (waistVisible)
         {
             foreach (var panel in waist) panel.piece.localScale = Vector3.zero;
@@ -367,6 +379,7 @@ public sealed class BigRookRig : IDisposable
             active = Source(motion);
         }
 
+        reuseIdle = active.constant && motion is (Motion.Idle or Motion.SpiderIdle);
         frame = Clamp(frame, 0, active.last);
         int start = FloorToInt(frame);
         int end = Min(active.last, start + 1);
@@ -479,6 +492,7 @@ public sealed class BigRookRig : IDisposable
         }
 
         if (bend <= 0) return;
+        reuseIdle = false;
         // 개방된 좌우 성가퀴는 각자의 허리에 붙이고 이미 발사된 포탄과 협공 성벽은 건드리지 않는다.
         void Lean(string name, Transform anchor)
         {
@@ -514,6 +528,7 @@ public sealed class BigRookRig : IDisposable
     /// <summary>발끝은 지면에 둔 채 몸통을 낮추고 네 무릎으로 하중을 받는다.</summary>
     public void Crouch(float depth, Vector3 toward = default, float advance = 0)
     {
+        reuseIdle = false;
         var center = Part("Spider").localPosition;
         var turn = Quaternion.identity;
         if (toward != Vector3.zero)
@@ -637,6 +652,7 @@ public sealed class BigRookRig : IDisposable
     /// <summary>발목 아래 한 마디를 꺾어 떼고, 월드 공간에서 낙하한 뒤 체스판에 남긴다.</summary>
     public bool DropFoot(int index, float dt)
     {
+        reuseIdle = false;
         // 보행과 급제동은 세 조각짜리 발을 숨기고, 투척 자세의 통짜 부품을 낙하에 공용한다.
         var tip = legs[index].tip;
         for (int i = 1; i < tip.Length; i++) tip[i].localScale = Vector3.zero;
@@ -816,11 +832,12 @@ public sealed class BigRookRig : IDisposable
         }
         var center = model.InverseTransformPoint(origin);
         center.y = 0;
-        foreach (var (part, keys) in active.tracks.Values)
+        foreach (var (name, track) in active.tracks)
         {
+            var (part, keys) = track;
             var from = released[part];
             var to = keys[0];
-            if (current == Motion.Toss && (part.name == "Cap" || part.name.StartsWith("Tooth")))
+            if (current == Motion.Toss && (name == "Cap" || name.StartsWith("Tooth", StringComparison.Ordinal)))
             {
                 // 투척 첫 프레임의 머리는 이미 회전했으므로 대기 자세의 방향까지 되돌린다.
                 to.position = Quaternion.Inverse(to.rotation) * to.position;
@@ -828,7 +845,7 @@ public sealed class BigRookRig : IDisposable
             }
             to.position = center + turn * to.position;
             to.rotation = turn * to.rotation;
-            if (current == Motion.Billiards && part.name.StartsWith("Shot"))
+            if (current == Motion.Billiards && name.StartsWith("Shot", StringComparison.Ordinal))
             {
                 to.position = from.position;
                 to.scale = Vector3.zero;

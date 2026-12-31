@@ -46,13 +46,18 @@ Shader "Checkmate/CourtSky"
             {
                 float2 id = floor(uv);
                 float h = HashCell(id + seed);
-                float2 phase = 6.28 * float2(h, HashCell(id - seed));
-                float2 center = .5 + .30 * sin(phase + _Time.y * float2(.13,.25));
-                float d = length(frac(uv) - center);
-                float r = .018 + .072 * pow(HashCell(id + 4), 3);
-                float disc = 1 - smoothstep(.34 * r, 1.26 * r, d);
-                float flicker = .67 + .33 * sin(_Time.y + h * 260);
-                return disc * flicker * step(.79, h) * (.015 / r);
+                float light = 0;
+                UNITY_BRANCH if (h >= .79)
+                {
+                    float2 phase = 6.28 * float2(h, HashCell(id - seed));
+                    float2 center = .5 + .30 * sin(phase + _Time.y * float2(.13,.25));
+                    float d = length(frac(uv) - center);
+                    float r = .018 + .072 * pow(HashCell(id + 4), 3);
+                    float disc = 1 - smoothstep(.34 * r, 1.26 * r, d);
+                    float flicker = .67 + .33 * sin(_Time.y + h * 260);
+                    light = disc * flicker * (.015 / r);
+                }
+                return light;
             }
 
             float Shafts(float u, float h)

@@ -29,13 +29,6 @@ Shader "Checkmate/AttackEcho"
                 Varyings o;
                 float4x4 pose = _Pose[(int)bone.x];
                 float4 world = mul(pose, float4(vertex, 1));
-                // 근접 잔상에서 제외한 기물은 영행렬로 전달된다.
-                if (world.w == 0)
-                {
-                    o.positionCS = float4(2, 2, 2, 1);
-                    o.shade = 0;
-                    return o;
-                }
                 float3 n = SafeNormalize(mul((float3x3)pose, normal));
                 float3 view = TransformWorldToView(world.xyz + (.048 * (1 - _Tint.z)) * n);
                 float3 axis = mul((float3x3)UNITY_MATRIX_V, n);

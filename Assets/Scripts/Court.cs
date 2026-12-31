@@ -38,6 +38,7 @@ public sealed class Court : MonoBehaviour
             new(-edge, 0, -edge), new(-edge, 0, edge), new(edge, 0, edge), new(edge, 0, -edge)
         };
         var veneer = new Material(Resources.Load<Shader>("Board"));
+        veneer.SetTexture("_Grain", ChessWood.Grain());
         veneer.SetFloat("_PlayerLimit", PlayerLimit);
         Forge.MeshPart(transform, "Inlaid veneer", corners, new[] { 0, 1, 2, 0, 2, 3 }, veneer);
         Forge.Box(transform, new(0, -.65f, 0), new(edge * 2, 1.28f, edge * 2), Forge.Mat("29160F"));
@@ -75,7 +76,7 @@ public sealed class Court : MonoBehaviour
 
     void Piece(string piece, float height, float x, float z, Material material)
     {
-        var model = ChessWood.Make(transform, piece, height, material);
+        var model = ChessWood.Make(transform, piece, height, material, sides: 48);
         model.localPosition = new Vector3(x, -1.29f, z);
         foreach (var part in model.GetComponentsInChildren<MeshRenderer>())
             part.shadowCastingMode = ShadowCastingMode.Off;

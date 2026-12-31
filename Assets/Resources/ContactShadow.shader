@@ -27,7 +27,7 @@ Shader "Checkmate/ContactShadow"
                 o.uv = vertex.xz;
                 o.opacity = 1 - smoothstep(.06, 2.65, center.y);
                 o.coord = center.xz + vertex.xz * (1 + center.y * .3) * length(unity_ObjectToWorld._m00_m10_m20);
-                o.positionCS = TransformWorldToHClip(float3(o.coord.x,.012,o.coord.y));
+                o.positionCS = o.opacity > 0 ? TransformWorldToHClip(float3(o.coord.x,.012,o.coord.y)) : float4(2, 2, 2, 1);
                 return o;
             }
 

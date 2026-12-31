@@ -25,6 +25,9 @@ public sealed class Blade : MonoBehaviour
     Mesh trail;
     MeshRenderer trailRenderer;
     Vector2 sway;
+    bool resting;
+
+    void OnEnable() => resting = false;
 
     public void Build()
     {
@@ -130,7 +133,11 @@ public sealed class Blade : MonoBehaviour
         offset.y -= draw * .52f;
 
         var cut = cuts[swing < 0 ? 0 : cutIndex];
-        cut.clip.SampleAnimation(model, Mathf.Max(0, swing) * cut.clip.length);
+        if (swing >= 0 || !resting)
+        {
+            cut.clip.SampleAnimation(model, Mathf.Max(0, swing) * cut.clip.length);
+            resting = swing < 0;
+        }
         model.transform.localPosition = offset;
 
         trailRenderer.enabled = swing > ArcStart && swing < .60f;

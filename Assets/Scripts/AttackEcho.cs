@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using static TormentorRig.Motion;
@@ -15,8 +16,10 @@ public sealed class AttackEcho : System.IDisposable
     readonly Matrix4x4[] bind;
     readonly Matrix4x4[] pose = new Matrix4x4[24];
     readonly Mesh silhouette;
+    readonly Dictionary<Transform, Mesh> closeups = new();
     readonly Material ink;
     readonly MeshRenderer[] prints = new MeshRenderer[3];
+    readonly MeshFilter[] filters = new MeshFilter[3];
     readonly MaterialPropertyBlock[] props = new MaterialPropertyBlock[3];
     readonly float[] life = new float[3];
     readonly bool[] melee = new bool[3];
@@ -37,6 +40,7 @@ public sealed class AttackEcho : System.IDisposable
         for (int i = 0; i < prints.Length; i++)
         {
             prints[i] = Layer(root, silhouette, ink);
+            filters[i] = prints[i].GetComponent<MeshFilter>();
             props[i] = new MaterialPropertyBlock();
         }
         strokes = new AttackStrokes(root);
@@ -55,18 +59,57 @@ public sealed class AttackEcho : System.IDisposable
         return layer;
     }
 
-    // 각 기물이 강체라서 본 번호만 보존하면 하나의 메시로 여러 시점의 자세를 그릴 수 있다.
-    static Mesh Silhouette(Mesh source)
+    /// <summary>전신과 근접 공격에 쓰는 기물의 메시를 분리해 잔상마다 필요한 정점만 그린다.</summary>
+    Mesh Silhouette(Mesh source)
     {
         var weights = source.boneWeights;
+        var points = source.vertices;
+        var normals = source.normals;
+        var triangles = source.triangles;
         var uv = new Vector2[weights.Length];
         for (int i = 0; i < weights.Length; i++) uv[i].x = weights[i].boneIndex0;
         var mesh = new Mesh
         {
-            name = "Ink silhouette", indexFormat = source.indexFormat, vertices = source.vertices,
-            normals = source.normals, uv = uv, triangles = source.triangles
+            name = "Ink silhouette", indexFormat = source.indexFormat, vertices = points,
+            normals = normals, uv = uv, triangles = triangles
         };
         mesh.UploadMeshData(true);
+
+        // 각 삼각형은 한 본에만 묶여 있다. 팔은 상박과 하박, 폰은 발 본의 렌더링용 자식만 남긴다.
+        var remap = new int[weights.Length];
+        var member = new bool[bones.Length];
+        var positions = new List<Vector3>();
+        var directions = new List<Vector3>();
+        var joints = new List<Vector2>();
+        var indices = new List<int>();
+        foreach (var part in new[] { rig.RightHand, rig.LeftHand, rig.Feet[0] })
+        {
+            for (int i = 0; i < bones.Length; i++)
+                member[i] = part == rig.Feet[0] ? bones[i].parent == part : bones[i] == part || bones[i] == part.parent;
+
+            positions.Clear();
+            directions.Clear();
+            joints.Clear();
+            for (int i = 0; i < weights.Length; i++)
+            {
+                if (!member[weights[i].boneIndex0]) continue;
+                remap[i] = positions.Count;
+                positions.Add(points[i]);
+                directions.Add(normals[i]);
+                joints.Add(uv[i]);
+            }
+            indices.Clear();
+            foreach (int index in triangles)
+                if (member[weights[index].boneIndex0]) indices.Add(remap[index]);
+
+            var piece = new Mesh { name = part.name };
+            piece.SetVertices(positions);
+            piece.SetNormals(directions);
+            piece.SetUVs(0, joints);
+            piece.SetTriangles(indices, 0);
+            piece.UploadMeshData(true);
+            closeups.Add(part, piece);
+        }
         return mesh;
     }
 
@@ -128,15 +171,10 @@ public sealed class AttackEcho : System.IDisposable
 
     void Capture(Transform part, float rage)
     {
-        // 팔은 상박과 하박을 함께 남기고 분리된 폰은 발 본의 렌더링용 자식만 남긴다.
         bool close = part != null;
-        Transform upper = close ? part.parent : null;
+        filters[nextPrint].sharedMesh = close ? closeups[part] : silhouette;
         for (int i = 0; i < bones.Length; i++)
-        {
-            var bone = bones[i];
-            bool visible = !close || (action == PawnOrbit ? bone.parent == part : bone == part || bone == upper);
-            pose[i] = visible ? bone.localToWorldMatrix * bind[i] : Matrix4x4.zero;
-        }
+            pose[i] = bones[i].localToWorldMatrix * bind[i];
 
         props[nextPrint].SetMatrixArray(PoseId, pose);
         melee[nextPrint] = close;
@@ -174,6 +212,7 @@ public sealed class AttackEcho : System.IDisposable
     {
         if (root) Object.Destroy(root.gameObject);
         Object.Destroy(silhouette);
+        foreach (var piece in closeups.Values) Object.Destroy(piece);
         Object.Destroy(ink);
         strokes.Dispose();
     }

@@ -35,7 +35,8 @@ Shader "Checkmate/AttackEchoStroke"
                 if (k < 44)
                 {
                     // 궤적마다 12개 표본을 잇는 11개 사각형을 시선에 수직으로 펼친다.
-                    int first = k + k / 11;
+                    int lineIndex = (int)((uint)k / 11u);
+                    int first = k + lineIndex;
                     float4 a = _Points[first];
                     float4 b = _Points[first + 1];
                     if (min(a.w, b.w) <= 0) return o;
@@ -43,8 +44,9 @@ Shader "Checkmate/AttackEchoStroke"
                     int j = first + (int)vertex.y;
                     float4 before = _Points[max(0, j - 1)];
                     float4 after = _Points[min(47, j + 1)];
-                    float3 head = j % 12 == 0 ? p.xyz : before.xyz;
-                    float3 tail = j % 12 == 11 || after.w <= 0 ? p.xyz : after.xyz;
+                    int along = j - lineIndex * 12;
+                    float3 head = along == 0 ? p.xyz : before.xyz;
+                    float3 tail = along == 11 || after.w <= 0 ? p.xyz : after.xyz;
                     // 시점으로 곧장 다가오는 기물도 화면에 투영된 궤적과 직각으로 펼친다.
                     float3 h = TransformWorldToView(head);
                     float3 t = TransformWorldToView(tail);

@@ -5,24 +5,55 @@ using static UnityEngine.Mathf;
 /// <summary>선반에서 깎은 듯한 기물의 윤곽을 높이 1 기준으로 회전시켜 만든다.</summary>
 public static class ChessWood
 {
-    const int Sides = 72;
-    static readonly Dictionary<string, Mesh> pieces = new();
+    static readonly Dictionary<(string piece, int sides), Mesh> pieces = new();
     static Shader lacquer;
+    static Texture2D grain;
+
+    /// <summary>체스판과 기물이 공유하는 나뭇결 격자의 네 모서리 값을 한 텍셀에 저장한다.</summary>
+    internal static Texture2D Grain()
+    {
+        if (grain) return grain;
+        const int width = 384, height = 96;
+        grain = new Texture2D(width, height, TextureFormat.RGBAFloat, false, true)
+        {
+            name = "Wood grain", filterMode = FilterMode.Point
+        };
+
+        // WoodNoise.hlsl의 해시와 같은 식이다. 판 가장자리와 기물 UV의 저주파 영역만 미리 계산한다.
+        static float Hash(int x, int y)
+        {
+            static float Frac(float value) => value - Floor(value);
+            float a = Frac(x * .1031f), b = Frac(y * .1030f), c = Frac(x * .0973f);
+            float d = a * (b + 33.33f) + b * (c + 33.33f) + c * (a + 33.33f);
+            return Frac(((a + d) + (b + d)) * (c + d));
+        }
+
+        var pixels = grain.GetPixelData<Vector4>(0);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            int u = x - 128, v = y - 32;
+            pixels[y * width + x] = new Vector4(Hash(u, v), Hash(u + 1, v), Hash(u, v + 1), Hash(u + 1, v + 1));
+        }
+        grain.Apply(false, true);
+        return grain;
+    }
 
     public static Material Material(string hex, float gloss = .52f)
     {
         if (!lacquer) lacquer = Resources.Load<Shader>("TurnedWood");
         ColorUtility.TryParseHtmlString(hex.StartsWith("#") ? hex : "#" + hex, out Color tone);
         var wood = new Material(lacquer) { name = "Lacquer " + hex };
+        wood.SetTexture("_Grain", Grain());
         wood.SetColor("_BaseColor", tone);
         wood.SetFloat("_Gloss", gloss);
         return wood;
     }
 
-    public static Transform Make(Transform parent, string piece, float height, Material mat)
+    public static Transform Make(Transform parent, string piece, float height, Material mat, int sides = 72)
     {
-        if (!pieces.TryGetValue(piece, out Mesh mesh) || !mesh)
-            pieces[piece] = mesh = Turn(piece);
+        if (!pieces.TryGetValue((piece, sides), out Mesh mesh) || !mesh)
+            pieces[(piece, sides)] = mesh = Turn(piece, sides);
 
         var root = Forge.Group(parent, piece, Vector3.zero);
         root.localScale = Vector3.one * height;
@@ -46,7 +77,7 @@ public static class ChessWood
         return root;
     }
 
-    static Mesh Turn(string kind)
+    static Mesh Turn(string kind, int sides)
     {
         float width = kind == "pawn" ? .31f : kind == "rook" ? .305f : .244f;
         var profile = new List<Vector2>();
@@ -84,6 +115,8 @@ public static class ChessWood
             {
                 for (int i = -11; i <= 18; i++)
                 {
+                    // 저공 전열의 작은 폰은 목과의 접점은 그대로 두고 머리를 경도와 같은 15도 간격으로 깎는다.
+                    if (sides == 24 && i != -11 && i % 3 != 0) continue;
                     float a = i * PI / 36;
                     Add(.806f + .194f * Sin(a), .194f / width * Cos(a));
                 }
@@ -116,22 +149,27 @@ public static class ChessWood
             }
         }
 
-        var points = new Vector3[profile.Count * Sides];
-        var triangles = new int[(profile.Count - 1) * Sides * 6];
+        var radial = new Vector2[sides];
+        for (int j = 0; j < sides; j++)
+        {
+            float a = 2 * PI * j / sides;
+            radial[j] = new Vector2(Cos(a), Sin(a));
+        }
+        var points = new Vector3[profile.Count * sides];
+        var triangles = new int[(profile.Count - 1) * sides * 6];
         int index = 0;
         for (int i = 0; i < profile.Count; i++)
-        for (int j = 0; j < Sides; j++)
+        for (int j = 0; j < sides; j++)
         {
-            float a = 2 * PI * j / Sides;
-            int v = i * Sides + j, next = i * Sides + (j + 1) % Sides;
-            points[v] = new Vector3(Cos(a) * profile[i].x, profile[i].y, Sin(a) * profile[i].x);
+            int v = i * sides + j, next = i * sides + (j + 1) % sides;
+            points[v] = new Vector3(radial[j].x * profile[i].x, profile[i].y, radial[j].y * profile[i].x);
             if (i == 0) continue;
-            triangles[index++] = v - Sides; triangles[index++] = v; triangles[index++] = next;
-            triangles[index++] = v - Sides; triangles[index++] = next; triangles[index++] = next - Sides;
+            triangles[index++] = v - sides; triangles[index++] = v; triangles[index++] = next;
+            triangles[index++] = v - sides; triangles[index++] = next; triangles[index++] = next - sides;
         }
         var mesh = new Mesh { name = kind, vertices = points, triangles = triangles };
         mesh.RecalculateNormals();
-        mesh.RecalculateBounds();
+        mesh.UploadMeshData(true);
         return mesh;
     }
 }

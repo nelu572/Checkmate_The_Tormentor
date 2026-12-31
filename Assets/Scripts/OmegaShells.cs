@@ -8,6 +8,7 @@ internal sealed class OmegaShells
 {
     const float ChestHeight = 1.25f;
     const float PelletDiameter = .64f;
+    const int InitialShells = 14; // 양쪽 주포에서 동시에 일곱 발씩 쏜다.
     // 조준 거리에서의 가로·세로 편차(m)다. 중심과 안쪽 네 발, 바깥 여섯 발에 강한 사격은 상하 두 발을 더한다.
     static readonly Vector2[] cone =
     {
@@ -29,15 +30,21 @@ internal sealed class OmegaShells
         public int volley; // 0은 지면 폭발탄, 양수는 동시에 발사한 직사탄 묶음이다.
         public OmegaBlast impact;
         public bool pellet;
-        public bool Flying => body.gameObject.activeSelf;
+        public bool Flying { get; private set; }
         public bool Direct => volley != 0 || impact != null;
         public bool Heavy => volley != 0 || radius >= 2.4f;
+
+        public void SetFlying(bool flying)
+        {
+            Flying = flying;
+            body.gameObject.SetActive(flying);
+        }
     }
 
     readonly Transform root;
     readonly CombatEffects effects;
     readonly CombatAudio sound;
-    readonly List<Shell> shells = new();
+    readonly List<Shell> shells = new(InitialShells);
     readonly Shell preview = new();
     Vector3 playerChest;
     int salvo;
@@ -51,6 +58,8 @@ internal sealed class OmegaShells
         root = Forge.Group(parent, "Shells", Vector3.zero);
         this.effects = effects;
         this.sound = sound;
+        effects.ReserveWarnings(cone.Length);
+        for (int i = 0; i < InitialShells; i++) AddShell();
     }
 
     // 포구 조준과 발사 후 탄도 모두 이번 프레임의 점프 높이를 반영한다.
@@ -59,18 +68,33 @@ internal sealed class OmegaShells
     Shell Acquire()
     {
         foreach (var shell in shells)
-            if (!shell.body.gameObject.activeSelf) return shell;
+            if (!shell.Flying) return shell;
+        return AddShell();
+    }
 
-        var body = Forge.Group(root, "Shell", Vector3.zero);
-        var ember = Forge.Mat("FF791B", 0, .25f, 3);
-        var orb = Forge.Orb(body, Vector3.zero, Vector3.one, Forge.Mat("48251C", .35f, .54f));
-        var band = Forge.Ring(body, Vector3.up * .23f, .08f, .49f, .44f, ember);
-        var fuse = Forge.Orb(body, Vector3.up * .43f, Vector3.one * .3f, Forge.Mat("FFDB8A", 0, .25f, 3.5f));
-        var trail = Forge.Ring(body, Vector3.zero, 1, 0, .23f, ember, 7);
-        foreach (var renderer in body.GetComponentsInChildren<MeshRenderer>())
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
+    Shell AddShell()
+    {
+        // 첫 포탄만 깎고 나머지는 금테와 꼬리까지 같은 메시를 공유한다.
+        Transform body;
+        if (shells.Count == 0)
+        {
+            body = Forge.Group(root, "Shell", Vector3.zero);
+            var ember = Forge.Mat("FF791B", 0, .25f, 3);
+            Forge.Orb(body, Vector3.zero, Vector3.one, Forge.Mat("48251C", .35f, .54f));
+            Forge.Ring(body, Vector3.up * .23f, .08f, .49f, .44f, ember);
+            Forge.Orb(body, Vector3.up * .43f, Vector3.one * .3f, Forge.Mat("FFDB8A", 0, .25f, 3.5f));
+            Forge.Ring(body, Vector3.zero, 1, 0, .23f, ember, 7);
+            foreach (var renderer in body.GetComponentsInChildren<MeshRenderer>())
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+        }
+        else body = Object.Instantiate(shells[0].body, root, false);
 
-        var created = new Shell { body = body, orb = orb, band = band, fuse = fuse, trail = trail };
+        var created = new Shell
+        {
+            body = body, orb = body.GetChild(0), band = body.GetChild(1),
+            fuse = body.GetChild(2), trail = body.GetChild(3)
+        };
+        created.SetFlying(false);
         shells.Add(created);
         return created;
     }
@@ -92,9 +116,13 @@ internal sealed class OmegaShells
         shell.orb.localScale = Vector3.one * (direct ? .5f : 1);
         shell.band.localPosition = Vector3.up * (large ? .28f : direct ? .25f : .23f);
         shell.band.localScale = direct ? new Vector3(1.02f, large ? 2 : 1, 1.02f) : Vector3.one;
-        shell.fuse.localPosition = Vector3.up * (direct ? .475f : .43f);
-        shell.fuse.localScale = pellet ? Vector3.zero : Vector3.one * (direct ? .135f : .3f);
-        shell.body.gameObject.SetActive(true);
+        shell.fuse.gameObject.SetActive(!pellet);
+        if (!pellet)
+        {
+            shell.fuse.localPosition = Vector3.up * (direct ? .475f : .43f);
+            shell.fuse.localScale = Vector3.one * (direct ? .135f : .3f);
+        }
+        shell.SetFlying(true);
         return shell;
     }
 
@@ -281,7 +309,7 @@ internal sealed class OmegaShells
         Place(shell, Min(t, shell.ground));
         if (t >= shell.ground)
         {
-            shell.body.gameObject.SetActive(false);
+            shell.SetFlying(false);
             if (dt > 0) chest = Vector3.Lerp(chest, from, (shell.elapsed - shell.ground * shell.flight) / dt);
         }
         Vector3 end = shell.body.position - chest;
@@ -291,7 +319,7 @@ internal sealed class OmegaShells
         int damage = shell.damage;
         foreach (var other in shells)
             if (other.volley == shell.volley) other.damage = 0;
-        shell.body.gameObject.SetActive(false);
+        shell.SetFlying(false);
         Tremor = Max(Tremor, .86f);
         sound.Play("slam", .55f);
         return damage;
@@ -337,7 +365,7 @@ internal sealed class OmegaShells
                 continue;
             }
 
-            shell.body.gameObject.SetActive(false);
+            shell.SetFlying(false);
             if (shell.damage == 0) continue;
             if (wing != Vector3.zero) shell.impact.BurstLine(shell.target, wing, shell.radius);
             else shell.impact?.Burst(shell.target, false);
@@ -364,8 +392,9 @@ internal sealed class OmegaShells
         Tremor = 0;
         foreach (var shell in shells)
         {
+            if (!shell.Flying) continue;
             shell.elapsed = shell.flight;
-            shell.body.gameObject.SetActive(false);
+            shell.SetFlying(false);
         }
     }
 }

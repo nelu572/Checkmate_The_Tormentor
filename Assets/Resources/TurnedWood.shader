@@ -5,6 +5,7 @@ Shader "Checkmate/TurnedWood"
         _BaseColor("Wood", Color) = (1,.76,.48,1)
         _Gloss("Varnish", Range(0,1)) = .53
         _UseUV("Use mesh UV", Float) = 0
+        [HideInInspector] _Grain ("Wood grain", 2D) = "gray" {}
         [HideInInspector] _PawnDamage("Pawn damage", Vector) = (0,0,0,0)
         [HideInInspector] _PawnFlash("Pawn flash", Vector) = (0,0,0,0)
         [HideInInspector] _LegFlash("Leg flash", Vector) = (0,0,0,0)
@@ -26,6 +27,7 @@ Shader "Checkmate/TurnedWood"
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            #include "../Shaders/WoodNoise.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
                 half4 _BaseColor;
@@ -75,31 +77,16 @@ Shader "Checkmate/TurnedWood"
                 return o;
             }
 
-            float Hash(float2 p)
-            {
-                float3 h = frac(p.xyx * float3(.1031, .1030, .0973));
-                h += dot(h, h.yzx + 33.33);
-                return frac((h.x + h.y) * h.z);
-            }
-
-            float Noise(float2 p)
-            {
-                float2 q = floor(p);
-                float2 a = smoothstep(0, 1, frac(p));
-                return lerp(lerp(Hash(q), Hash(q + float2(1,0)), a.x),
-                    lerp(Hash(q + float2(0,1)), Hash(q + 1), a.x), a.y);
-            }
-
             // 폰의 목에서 갈라진 결이 손상도에 따라 위아래로 번진다.
             half3 Fracture(half3 wood, float3 p, float damage)
             {
                 float turn = atan2(p.z, p.x) * (6 / TWO_PI);
                 float h = p.y;
-                float grain = turn + .65 * Noise(float2(5, h * 3.9)) + .19 * Noise(float2(2, h * 16));
+                float grain = turn + .65 * WoodNoise(float2(5, h * 3.9)) + .19 * FineNoise(float2(2, h * 16));
                 float seam = frac(grain + .5) - .5;
                 float branch = abs(seam - .54 * (frac(h * 1.35 + .25 * floor(grain + .5)) - .5));
                 float cut = min(abs(seam), branch * 1.6 + .017);
-                float extent = .32 + 1.75 * damage + .28 * Noise(p.xz * 4);
+                float extent = .32 + 1.75 * damage + .28 * WoodNoise(p.xz * 4);
                 float mask = 1 - smoothstep(extent - .23, extent, abs(h - 1.45));
                 float edge = mask * (1 - smoothstep(.055, .10, cut));
                 float core = mask * (1 - smoothstep(.012, .041, cut));
@@ -113,14 +100,19 @@ Shader "Checkmate/TurnedWood"
                 float3 p = input.local;
                 float2 crossSection = p.xz + float2(.49, -.26) + p.y * float2(.046, -.06);
                 float2 grain = float2(length(crossSection), p.y);
-                grain.x += .029 * Noise(grain * float2(7, 2.4)) + .008 * Noise(grain * float2(27, 5.1));
-                float rings = grain.x * 161 + 1.45 * Noise(grain * float2(40, 4));
-                float hair = Noise(grain * float2(765, 16));
-                float pores = Noise(grain * float2(1240, 85));
+                grain.x += .029 * WoodNoise(grain * float2(7, 2.4)) + .008 * WoodNoise(grain * float2(27, 5.1));
+                float rings = grain.x * 161 + 1.45 * WoodNoise(grain * float2(40, 4));
                 float band = pow(saturate(.5 + .5 * sin(rings)), 5);
                 float detail = 1 - smoothstep(.2, 1.7, fwidth(grain.x) * 650);
-                float fiber = 1.03 - .095 * band + .14 * (Noise(grain * float2(101, 6)) - .5)
-                    + detail * (.21 * (hair - .5) - .16 * smoothstep(.76, .94, pores));
+                float fiber = 1.03 - .095 * band + .14 * (WoodNoise(grain * float2(101, 6)) - .5);
+                float gloss = _Gloss;
+                UNITY_BRANCH if (detail > 0)
+                {
+                    float hair = FineNoise(grain * float2(765, 16));
+                    float pores = FineNoise(grain * float2(1240, 85));
+                    fiber += detail * (.21 * (hair - .5) - .16 * smoothstep(.76, .94, pores));
+                    gloss += detail * .052 * (hair - .5);
+                }
                 half3 wood = _BaseColor.rgb * fiber;
                 wood *= lerp(half3(.90,.72,.52), 1, saturate(1 + input.vertical));
                 // 받침 밑면 가장자리에는 어두운 펠트를 남긴다.
@@ -137,7 +129,6 @@ Shader "Checkmate/TurnedWood"
                 float nh = saturate(dot(n, h));
                 float shadow = key.shadowAttenuation;
                 float fresnel = .037 + .89 * pow(1 - nv, 5);
-                float gloss = _Gloss + detail * .052 * (hair - .5);
                 float reflection = pow(nh, lerp(34, 300, gloss)) * (gloss * 12) + pow(nh, 18) * .56;
                 half3 indirect = lerp(half3(.145,.083,.041), half3(.33,.37,.43), n.y * .5 + .5);
                 float bounce = saturate(dot(n, normalize(float3(.78,.23,-.52))));
@@ -151,7 +142,7 @@ Shader "Checkmate/TurnedWood"
                 float rim = pow(1 - nv, 2) * saturate(dot(n,normalize(float3(1,.6,.2))));
                 color += half3(1,.61,.24) * (fresnel * amber * 1.28 + rim * .44) * gloss;
                 color += half3(.74,.85,1) * softbox * fresnel * gloss * 2.1;
-                if (input.pawn.w > 0)
+                UNITY_BRANCH if (input.pawn.w > 0)
                     color = Fracture(color, input.pawn.xyz, input.pawn.w);
                 color += input.flash * input.flash * half3(3.6, 2.4, 1.25);
                 color += input.crown * half3(2.3, 1.02, .065) * (.68 + rim + .17 * sin(_Time.y * 14));
