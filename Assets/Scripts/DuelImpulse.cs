@@ -33,7 +33,7 @@ public sealed class DuelImpulse : Graphic
         rush = speed;
         dash = localDash;
         float injury = hurt * hurt;
-        injured = injury > kick;
+        injured = injury > kick || hurt > .4f;
         impact = Max(injury, kick);
         enabled = Max(impact, rush) > .035f;
         if (enabled) SetVerticesDirty();

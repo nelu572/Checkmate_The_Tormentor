@@ -49,11 +49,10 @@ public sealed class MenuScreen : MonoBehaviour
         current = menu;
         if (!result)
         {
+            selectedBoss = SceneCut.Omega ? 1 : 0;
             difficulty = SceneCut.Level;
-            bosses = Submenu("보스 선택", "거신병", "뒤로");
+            bosses = Submenu("보스 선택", "거신병", "오메가체스트론", "뒤로");
             levels = Submenu("난이도 선택", "쉬움", "보통", "어려움", "뒤로");
-            if (SceneCut.PhaseTwoUnlocked)
-                phases = Submenu("시작 지점", "처음부터", "2페이즈부터", "뒤로");
         }
         stamp = Group(controls, "Seal", 760, 390, 0, 0, -11);
         Cut(stamp, Diamond, 6,-5, 135,135, Black);
@@ -137,7 +136,8 @@ public sealed class MenuScreen : MonoBehaviour
             Label(ribbon, value, x, -16, 51, Gold, true);
         }
         Stat(-160, "전투 시간", $"{seconds / 60:00}:{seconds % 60:00}");
-        Stat(160, report.won ? "남은 체력" : "거신병 체력", report.won ? report.health.ToString() : report.enemy + "%");
+        string enemy = SceneCut.Omega ? "오메가체스트론 체력" : "거신병 체력";
+        Stat(160, report.won ? "남은 체력" : enemy, report.won ? report.health.ToString() : report.enemy + "%");
         Panel(ribbon, 0, 1, 4, 75, Red, -13);
     }
 
@@ -182,14 +182,19 @@ public sealed class MenuScreen : MonoBehaviour
             else if (pick >= 0)
             {
                 difficulty = (Difficulty)pick;
-                if (phases == null) cut.StartGame(false, difficulty);
-                else SwitchMenu(phases);
+                bool omega = selectedBoss == 1;
+                if (SceneCut.CanStartSecondPhase(omega))
+                {
+                    phases ??= Submenu("시작 지점", "처음부터", "2페이즈부터", "뒤로");
+                    SwitchMenu(phases);
+                }
+                else cut.StartGame(false, difficulty, omega);
             }
         }
         else if (current == phases)
         {
             if (phases.IsBack(pick) || keys?.escapeKey.wasPressedThisFrame == true) SwitchMenu(levels);
-            else if (pick >= 0) cut.StartGame(pick == 1, difficulty);
+            else if (pick >= 0) cut.StartGame(pick == 1, difficulty, selectedBoss == 1);
         }
         else if (pick == 0) SwitchMenu(bosses);
         else if (pick == 1)

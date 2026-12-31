@@ -10,27 +10,75 @@ public sealed class DuelUI : MonoBehaviour
     struct PawnMark
     {
         public RectTransform root, gauge, fill;
+        public RectTransform[] dividers;
         public GameObject shatter;
         public bool broken;
         public Vector3 brokenAt;
+
+        public void SetDurability(int count)
+        {
+            broken = false;
+            for (int i = 0; i < dividers.Length; i++)
+            {
+                dividers[i].gameObject.SetActive(i + 1 < count);
+                dividers[i].anchoredPosition = new Vector2(77f * (i + 1) / count - 38.5f, 0);
+            }
+        }
+    }
+
+    readonly struct UnitBar
+    {
+        readonly RectTransform fill, trail;
+        readonly Text label;
+
+        public UnitBar(Transform parent, string name, float x, Color color)
+        {
+            var bar = Group(parent, name, x);
+            Cut(bar, Torn, 0, 0, 460, 58, Black);
+            Cut(bar, Edge, -58, -23, 290, 11, color);
+            var tag = Group(bar, "Name", 0, 35, 0, 0, 2);
+            Cut(tag, Band, 0, 0, 288, 43, Black);
+            Cut(tag, Check, -111, 1, 33, 17, color);
+            label = Label(tag, name, 16, 1, 27, Paper, true);
+            trail = Meter(bar, 0, 0, 390, 19, Paper);
+            fill = Cut(trail.parent, Band, -195, 0, 390, 19, color).rectTransform;
+            fill.pivot = trail.pivot;
+        }
+
+        public void Show(float health)
+        {
+            fill.localScale = new Vector3(health, 1, 1);
+            float delayed = MoveTowards(trail.localScale.x, health, Time.unscaledDeltaTime * .42f);
+            trail.localScale = new Vector3(delayed, 1, 1);
+            label.color = health > 0 ? Paper : Color.Lerp(Paper, Black, .46f);
+        }
     }
 
     readonly PawnMark[] pawns = new PawnMark[4];
     readonly PaperCut[] brokenPawns = new PaperCut[Tormentor.PawnGoal];
     readonly PaperCut[] armTicks = new PaperCut[3];
-    RectTransform armWarning, armPointer;
+    RectTransform bombPointer, fuse, rook, crownMeter, crownHit, stunMeter, counterHit;
+    RectTransform drillBreak, drillMeter;
+    Text crownDamage, counterDamage;
+    PaperCut dangerBand, impact, enemy;
+    float pushedAt;
+    RectTransform armWarning, armPointer, dangerTime, lifeTrail;
     PaperCut armBadge;
     Text armBang;
-    RectTransform hud, bossPanel, vital, weapon, life, dodge, enemy, damageTrail, opening, openingTime;
+    RectTransform hud, bossPanel, vital, weapon, life, dodge, damageTrail, opening, openingTime;
+    RectTransform fusionMarks;
+    PaperCut[] couplings;
+    RectTransform singleHealth, pairHealth;
+    UnitBar knightBar, drillBar;
     RectTransform reticle, hitMarker, crown, king, alert, guard, upper, lower, banner, pauseSheet, pauseTitle;
     CanvasGroup hudGroup, pause, cinema, reveal;
-    Text hpText, phase, status, shotTitle, shotCaption;
+    Text hpText, phase, status, shotTitle, shotCaption, hpLoss;
     Image hitTint, injury;
     PaperCut edge, bowIcon, swordIcon;
     CutMenu options;
     Duel.State current;
     int lastHP = -1;
-    float hudTime, pauseTime, delayedLife, crownTime;
+    float hudTime, pauseTime, delayedLife, crownTime, lossTime;
 
     public SceneCut Build(CombatAudio sound, int pawnDurability)
     {
@@ -45,6 +93,7 @@ public sealed class DuelUI : MonoBehaviour
         BuildArmWarning();
         BuildHealth();
         BuildPlayer();
+        if (SceneCut.Omega) BuildOmegaMarks();
         BuildCinema(canvas);
         BuildPause(canvas, sound);
         return new SceneCut(canvas);
@@ -52,25 +101,26 @@ public sealed class DuelUI : MonoBehaviour
 
     void BuildHealth()
     {
-        bossPanel = Group(hud, "The Tormentor");
+        bossPanel = Group(hud, SceneCut.Omega ? "Omega Chesstron" : "The Tormentor");
         bossPanel.anchorMin = bossPanel.anchorMax = new Vector2(.5f, 1);
-        Cut(bossPanel, Torn, 1, 0, 919, 63, Black, .3f);
-        Cut(bossPanel, Edge, -292, -28, 360, 12, Red);
-        var tag = Group(bossPanel, "Name", -206, 37, 0, 0, 3);
+        singleHealth = SceneCut.Omega ? Group(bossPanel, "Combined") : bossPanel;
+        Cut(singleHealth, Torn, 1, 0, 919, 63, Black, .3f);
+        Cut(singleHealth, Edge, -292, -28, 360, 12, Red);
+        var tag = Group(singleHealth, "Name", -206, 37, 0, 0, 3);
         Cut(tag, Band, 0, -2, 326, 48, Black);
         Cut(tag, Check, 126, 7, 42, 21, Red);
-        Label(tag, "체크메이트의 거신병", -21, 2, 25, Paper);
-        damageTrail = Meter(bossPanel, 0, 0, 814, 19, Paper);
-        enemy = Cut(damageTrail.parent, Band, -407, 0, 814, 19, Red).rectTransform;
-        enemy.pivot = new Vector2(0, .5f);
-        Panel(bossPanel, 0, 0, 4, 22, Black, -28);
-        var crest = Group(bossPanel, "Crest", -420, 17, 0, 0, 6);
+        Label(tag, SceneCut.Omega ? "오메가체스트론" : "체크메이트의 거신병", -21, 2, 25, Paper);
+        damageTrail = Meter(singleHealth, 0, 0, 814, 19, Paper);
+        enemy = Cut(damageTrail.parent, Band, -407, 0, 814, 19, Red);
+        enemy.rectTransform.pivot = new Vector2(0, .5f);
+        Panel(singleHealth, 0, 0, 4, 22, Black, -28);
+        var crest = Group(singleHealth, "Crest", -420, 17, 0, 0, 6);
         Cut(crest, Diamond, -5, -2, 107, 103, Red);
         Cut(crest, Diamond, 0, 0, 104, 114, Paper);
         Cut(crest, Diamond, 0, 0, 92, 101, Black);
         Cut(crest, Crown, 0, 1, 46, 40, Gold);
 
-        var tracker = Group(bossPanel, "Phase", 315, 37, 0, 0, -2);
+        var tracker = Group(singleHealth, "Phase", 315, 37, 0, 0, -2);
         Cut(tracker, Band, 0, 0, 191, 43, Black);
         phase = Label(tracker, "PHASE  I", -37, 2, 25, Paper, true);
         Panel(tracker, 8, 0, 2, 24, Paper, -13);
@@ -86,6 +136,34 @@ public sealed class DuelUI : MonoBehaviour
         edge = Cut(opening, Torn, 0, 0, 314, 49, Gold);
         status = Label(opening, "그로기", 0, 3, 26, Black);
         openingTime = Meter(opening, 0, -27, 266, 7, Gold);
+
+        if (SceneCut.Omega)
+        {
+            fusionMarks = Group(opening, "Couplings");
+            couplings = new PaperCut[4];
+            for (int i = 0; i < couplings.Length; i++)
+            {
+                float x = -104 + 28 * i;
+                Cut(fusionMarks, Diamond, x, 0, 24, 26, Black);
+                couplings[i] = Cut(fusionMarks, Diamond, x, 0, 16, 18, Gold);
+            }
+            pairHealth = Group(bossPanel, "Phase II");
+            knightBar = new UnitBar(pairHealth, "FLYING KNIGHT", -228, Gold);
+            drillBar = new UnitBar(pairHealth, "BISHOP DRILL", 228, Red);
+            Cut(pairHealth, Band, 0, 35, 144, 43, Black, -2);
+            Label(pairHealth, "PHASE  II", 0, 36, 24, Gold, true, -2);
+            Cut(pairHealth, Diamond, 0, 0, 45, 47, Paper);
+            Cut(pairHealth, Diamond, 0, 0, 37, 40, Black);
+            Cut(pairHealth, Crown, 0, 1, 22, 19, Gold);
+            pairHealth.gameObject.SetActive(false);
+
+            counterHit = Group(bossPanel, "Bomb counter", 299, -53, 0, 0, 3);
+            Cut(counterHit, Torn, 0, 0, 162, 60, Black);
+            Cut(counterHit, Flash, -36, -2, 54, 52, Red, 17);
+            BombIcon(counterHit, -37, -3);
+            counterDamage = Label(counterHit, "", 23, 2, 37, Paper, true);
+            counterHit.gameObject.SetActive(false);
+        }
     }
 
     void BuildPlayer()
@@ -96,6 +174,14 @@ public sealed class DuelUI : MonoBehaviour
         Cut(vital, Edge, 32, 31, 312, 31, Red);
         Cut(vital, Check, -145, -31, 94, 28, Red);
         life = Meter(vital, 47, 3, 250, 20, Red);
+        lifeTrail = Cut(life.parent, Band, -125, 0, 250, 20, Paper).rectTransform;
+        lifeTrail.pivot = life.pivot;
+        life.SetAsLastSibling();
+        hpLoss = Label(vital, "-0 HP", 116, 64, 36, Paper, true, -4);
+        var outline = hpLoss.gameObject.AddComponent<Outline>();
+        outline.effectColor = Black;
+        outline.effectDistance = new Vector2(3, -3);
+        hpLoss.gameObject.SetActive(false);
         dodge = Meter(vital, 21, -19, 211, 8, Gold);
         Cut(vital, Pointer, 142, -20, 16, 14, Paper);
         Cut(vital, Pointer, 155, -20, 16, 14, Paper);
@@ -134,8 +220,11 @@ public sealed class DuelUI : MonoBehaviour
             mark.root = Group(hud, "Pawn");
             mark.gauge = Group(mark.root, "Integrity", 0, 0, 0, 0, 4);
             mark.fill = Meter(mark.gauge, 0, 0, 77, 6, Paper);
-            for (int bar = 1; bar < pawnDurability; ++bar)
-                Panel(mark.gauge, 77f * bar / pawnDurability - 38.5f, 0, 2, 6, Black, -18);
+            int segments = SceneCut.Omega ? Max(pawnDurability, 6) : pawnDurability;
+            mark.dividers = new RectTransform[segments - 1];
+            for (int bar = 0; bar < mark.dividers.Length; ++bar)
+                mark.dividers[bar] = Panel(mark.gauge, 0, 0, 2, 6, Black, -18).rectTransform;
+            mark.SetDurability(pawnDurability);
             var shattered = Group(mark.root, "Shattered", 0, 0, 0, 0, 9);
             Cut(shattered, Torn, 0, -2, 157, 51, Black);
             Label(shattered, "BREAK!", 0, 2, 38, Gold, true);
@@ -156,12 +245,60 @@ public sealed class DuelUI : MonoBehaviour
         Cut(king, PaperCut.Form.Pointer, 0, -37, 20, 36, Black, -90);
         Cut(king, PaperCut.Form.Pointer, 0, -37, 14, 25, Gold, -90);
 
+        if (SceneCut.Omega) return;
+
         alert = Group(hud, "Rebound", 0, -128, 0, 0, -8);
         Cut(alert, Torn, 0, 1, 185, 61, Black);
         Cut(alert, Band, 0, 0, 146, 54, Red);
         for (int i = -1; i <= 1; i += 2)
             Cut(alert, PaperCut.Form.Pointer, i * 92, -2, 36, 50, Paper, i > 0 ? 180 : 0);
         Label(alert, "!", 0, 2, 56, Paper, true);
+    }
+
+    void BuildOmegaMarks()
+    {
+        drillBreak = Group(hud, "Drill opening", 0, 0, 0, 0, 3);
+        Cut(drillBreak, Torn, 0, 0, 140, 45, Black);
+        Cut(drillBreak, Crown, -39, 2, 26, 22, Red);
+        Label(drillBreak, "그로기", 12, 3, 21, Paper);
+        drillMeter = Meter(drillBreak, 0, -15, 106, 7, Red);
+        drillBreak.gameObject.SetActive(false);
+
+        crownMeter = Meter(crown, 0, 80, 82, 7, Gold);
+        crownHit = Group(bossPanel, "Knight stagger", -288, -57, 0, 0, -3);
+        Cut(crownHit, Torn, 0, 0, 161, 62, Black);
+        Cut(crownHit, Crown, -35, 2, 41, 32, Gold, -13);
+        Cut(crownHit, Flash, -53, 24, 20, 20, Paper);
+        Cut(crownHit, Flash, -27, 23, 15, 15, Gold);
+        crownDamage = Label(crownHit, "", 21, 3, 36, Gold);
+        stunMeter = Meter(crownHit, 0, -24, 118, 6, Paper);
+        crownHit.gameObject.SetActive(false);
+
+        bombPointer = Group(hud, "Bomb");
+        Cut(bombPointer, Pointer, 0, 0, 45, 51, Black);
+        Cut(bombPointer, Pointer, 0, 0, 31, 35, Gold);
+
+        alert = Group(hud, "Danger", 0, -112, 0, 0, -3);
+        dangerBand = Cut(alert, Torn, 0, 0, 174, 63, Black);
+        impact = Cut(alert, Flash, 0, 5, 47, 44, Gold);
+        fuse = BombIcon(alert, -3, 2);
+        rook = Group(alert, "Rook", 0, 5);
+        for (int i = -1; i <= 1; i++)
+            Panel(rook, i * 13, 15, 8, 8, Gold);
+        Panel(rook, 0, 8, 34, 7, Gold);
+        Panel(rook, 0, -2, 18, 14, Gold);
+        Panel(rook, 0, -10, 26, 5, Gold);
+        Panel(rook, 0, -15, 36, 6, Gold);
+        dangerTime = Meter(alert, 0, -22, 140, 12, Gold);
+    }
+
+    static RectTransform BombIcon(Transform parent, float x, float y)
+    {
+        var icon = Group(parent, "Fuse", x, y);
+        Cut(icon, Reticle, 0, 0, 32, 32, Gold);
+        Cut(icon, Band, 12, 13, 13, 7, Gold, 49);
+        Cut(icon, Flash, 20, 20, 20, 20, Paper);
+        return icon;
     }
 
     void BuildArmWarning()
@@ -183,27 +320,24 @@ public sealed class DuelUI : MonoBehaviour
         armWarning.gameObject.SetActive(false);
     }
 
-    /// <summary>공격할 주먹을 따라가며 세 칸을 채우고, 휘두르거나 내려찍기 직전에 표식을 닫는다.</summary>
-    void ShowArmWarning(Tormentor boss, Camera view)
+    /// <summary>공격하는 부위를 따라가며 세 칸을 채우고 공격 직전에 표식을 닫는다.</summary>
+    void ShowArmWarning(IDuelBoss boss, Camera view)
     {
         var (point, progress) = boss.ArmCue;
         armWarning.gameObject.SetActive(progress > 0);
         if (progress <= 0) return;
 
-        // 주먹이 카메라 옆을 지나도 화면 좌우가 뒤집히지 않도록 투영할 깊이만 제한한다.
-        Vector3 local = view.transform.InverseTransformPoint(point);
-        local.z = Max(view.nearClipPlane, local.z);
-        Vector2 screen = view.WorldToViewportPoint(view.transform.TransformPoint(local));
-        Vector2 fist = Vector2.Scale(hud.rect.size, screen - Middle);
-        Vector2 pos = fist + Vector2.up * Lerp(181, 151, progress);
+        Vector2 target = Project(view, point);
+        Vector2 pos = target + Vector2.up * Lerp(181, 151, progress);
         Vector2 limit = hud.rect.size * .5f - new Vector2(110, 120);
         pos /= Max(1, Max(Abs(pos.x) / limit.x, Abs(pos.y) / limit.y));
         pos.y = Min(pos.y, limit.y - 104 * InverseLerp(630, 520, Abs(pos.x)));
         if (Abs(pos.x) < 96 && Abs(pos.y) < 100) pos.y = 106;
         armWarning.anchoredPosition = pos;
-        armPointer.localRotation = Quaternion.Euler(0, 0, Vector2.SignedAngle(Vector2.down, fist - pos));
+        armPointer.localRotation = Quaternion.Euler(0, 0, Vector2.SignedAngle(Vector2.down, target - pos));
 
         float scale = SmoothStep(0, 1, progress / .17f) * SmoothStep(0, 1, (1 - progress) / .08f);
+        if (boss is OmegaChesstron) scale *= .72f;
         armWarning.localScale = Vector3.one * scale * (.88f + .26f * progress + .15f * Sin(PI * InverseLerp(.74f, .99f, progress)));
         int lit = FloorToInt(progress * 3.5f);
         for (int i = 0; i < armTicks.Length; i++)
@@ -232,8 +366,8 @@ public sealed class DuelUI : MonoBehaviour
         Cut(banner, Edge, 22, -58, 770, 32, Red);
         Cut(banner, Check, 193, 56, 216, 36, Paper);
         Cut(banner, Band, -132, 55, 335, 48, Red);
-        shotTitle = Label(banner, "체크메이트의 거신병", -34, -5, 54, Paper);
-        shotCaption = Label(banner, "THE TORMENTOR", -133, 57, 33, Paper, true);
+        shotTitle = Label(banner, SceneCut.Omega ? "오메가체스트론" : "체크메이트의 거신병", -34, -5, 54, Paper);
+        shotCaption = Label(banner, SceneCut.Omega ? "OMEGA CHESSTRON" : "THE TORMENTOR", -133, 57, 33, Paper, true);
     }
 
     void BuildPause(Transform canvas, CombatAudio sound)
@@ -263,10 +397,14 @@ public sealed class DuelUI : MonoBehaviour
         cinema.gameObject.SetActive(film);
         if (film)
         {
-            bool roar = state == Duel.State.Phase;
-            shotTitle.text = roar ? "거신병의 포효" : "체크메이트의 거신병";
-            shotCaption.text = roar ? "P H A S E   II" : "THE TORMENTOR";
-            Cinematic(0, roar);
+            bool phaseTwo = state == Duel.State.Phase;
+            if (phaseTwo)
+            {
+                if (SceneCut.Omega) hudTime = 0;
+                else shotTitle.text = "거신병의 포효";
+                shotCaption.text = "P H A S E   II";
+            }
+            Cinematic(0, phaseTwo);
         }
         if (state == Duel.State.Paused) options.Reset();
         Animate(0, false);
@@ -279,6 +417,12 @@ public sealed class DuelUI : MonoBehaviour
         lower.anchoredPosition = Vector2.down * (1 - letterbox) * 90;
         float start = phaseTwo ? .36f : .54f;
         float end = phaseTwo ? .79f : .94f;
+        // 두 기체가 분리된 뒤에 자막을 띄운다.
+        if (phaseTwo && SceneCut.Omega)
+        {
+            start = .68f;
+            end = .93f;
+        }
         float show = SmoothStep(0, 1, Min(progress - start, end - progress) * 13);
         reveal.alpha = show;
         banner.anchoredPosition = new Vector2(417 - (1 - show) * 684, 214);
@@ -308,29 +452,52 @@ public sealed class DuelUI : MonoBehaviour
         options.Draw(pauseTime);
     }
 
-    /// <summary>조준점을 가리지 않도록 폰 내구도와 노출된 킹의 표식을 배치한다.</summary>
-    void TrackTargets(Tormentor boss, Camera view, bool bow, bool exposed)
+    /// <summary>조준점을 비워 두고 각 기물이나 분리된 기체의 약점에 내구도를 표시한다.</summary>
+    void TrackTargets(IDuelBoss boss, Camera view, bool bow, bool exposed, OmegaChesstron pair)
     {
         Vector2 size = hud.rect.size;
+        var melee = !bow && pair == null ? boss as OmegaChesstron : null;
         for (int i = 0; i < pawns.Length; i++)
         {
             ref var mark = ref pawns[i];
-            float hp = boss.Integrity(i);
-            float flash = boss.PawnFlash(i);
+            if (pair != null && !pair.PartVisible(i))
+            {
+                mark.root.gameObject.SetActive(false);
+                mark.broken = false;
+                continue;
+            }
+
+            float hp = pair != null ? pair.PartIntegrity(i) : boss.Integrity(i);
+            float flash = pair != null ? pair.PartFlash(i) : boss.PawnFlash(i);
             bool broken = hp <= 0;
-            if (broken && !mark.broken) mark.brokenAt = boss.PawnPoint(i);
+            // 검은 발을 통해 같은 쪽 포 한 문씩만 타격한다.
+            if (melee != null && !broken && i != melee.LegGun(i % 2))
+            {
+                mark.root.gameObject.SetActive(false);
+                mark.broken = false;
+                continue;
+            }
+            Vector3 point = pair != null ? pair.PartPoint(i) : melee != null ? melee.LegPoint(i % 2) : boss.PawnPoint(i);
+            if (broken && !mark.broken) mark.brokenAt = point;
             mark.broken = broken;
-            Vector3 point = broken ? mark.brokenAt + Vector3.up * (1.85f - flash)
-                : boss.PawnPoint(i) + Vector3.up * (bow ? 1.84f : .8f);
+            if (broken) point = mark.brokenAt + Vector3.up * (1.85f - flash);
+            else if (pair == null) point += Vector3.up * (bow ? 1.84f : .8f);
             var screen = view.WorldToViewportPoint(point);
-            bool visible = broken ? flash > 0 : !exposed && (bow ? screen.z > 4 : screen.z < 6);
+            bool visible = broken ? flash > 0 : pair != null || !exposed &&
+                (bow ? screen.z > 4 && boss is not OmegaChesstron { Braced: true } : screen.z < 6);
             visible &= screen.z > 0 && screen.x > .03f && screen.x < .97f && screen.y > .1f && screen.y < .82f;
             mark.root.gameObject.SetActive(visible);
             if (!visible) continue;
 
             var pos = Vector2.Scale(size, (Vector2)screen - Middle);
+            if (pair != null && !broken)
+                pos.y = Min(pos.y + Clamp(980 / screen.z, 34, 88), size.y * .31f);
             // 정면에서 앞뒤 폰이 겹치거나 조준점과 맞닿으면 표시만 위로 띄운다.
-            if (Mathf.Abs(pos.x) < 54 && Mathf.Abs(pos.y) < 56) pos.y = 58;
+            if (pair != null)
+            {
+                if (Abs(pos.x) < 46 && Abs(pos.y) < 27) pos.y = 28;
+            }
+            else if (Abs(pos.x) < 54 && Abs(pos.y) < 56) pos.y = 58;
             for (int j = 0; j < i; j++)
             {
                 var other = pawns[j].root;
@@ -343,16 +510,22 @@ public sealed class DuelUI : MonoBehaviour
             mark.shatter.SetActive(broken);
             if (broken)
             {
-                mark.shatter.transform.localScale = Vector3.one * Min(1, flash * 5);
+                mark.shatter.transform.localScale = Vector3.one * Min(1, flash * 5) * (pair != null ? .7f : 1);
                 continue;
             }
 
             float scale = Mathf.Clamp(18 / screen.z, .68f, 1) + flash * .24f;
             mark.gauge.localScale = Vector3.one * scale;
             mark.fill.localScale = new Vector3(hp, 1, 1);
-            mark.fill.GetComponent<PaperCut>().color = Color.Lerp(hp < 1 ? Gold : Paper, Color.white, flash);
+            Color tint = pair != null ? (i < 2 ? Gold : Red) : (hp < 1 ? Gold : Paper);
+            mark.fill.GetComponent<PaperCut>().color = Color.Lerp(tint, Color.white, flash);
         }
 
+        if (pair != null)
+        {
+            king.gameObject.SetActive(false);
+            return;
+        }
         var pointOnKing = view.WorldToViewportPoint(boss.KingPoint);
         bool showKing = exposed && pointOnKing.z > 1 && pointOnKing.x > .03f && pointOnKing.x < .97f && pointOnKing.y > .04f && pointOnKing.y < .73f;
         king.gameObject.SetActive(showKing);
@@ -362,10 +535,53 @@ public sealed class DuelUI : MonoBehaviour
         king.anchoredPosition = marker;
     }
 
-    void ShowCrown(Tormentor boss, Camera view, bool bow)
+    /// <summary>두 기체의 약점이 겹치면 지상 기체의 남은 시간만 왕관 아래쪽으로 옮긴다.</summary>
+    void ShowDrillOpening(OmegaChesstron omega, Camera view)
+    {
+        if (!omega.DrillExposed)
+        {
+            drillBreak.gameObject.SetActive(false);
+            return;
+        }
+
+        var screen = view.WorldToViewportPoint(omega.DrillPoint);
+        bool visible = screen.z > 0 && screen.x > .04f && screen.x < .96f && screen.y > .06f && screen.y < .87f;
+        drillBreak.gameObject.SetActive(visible);
+        if (!visible) return;
+
+        Vector2 center = Vector2.Scale(hud.rect.size, (Vector2)screen - Middle);
+        var pos = center + Vector2.up * 81;
+        var gap = pos - crown.anchoredPosition;
+        if (pos.y > hud.rect.height * .3f || crown.gameObject.activeSelf &&
+            Abs(gap.x) < 136 && gap.y > -42 && gap.y < 116)
+            pos = center - Vector2.up * 74;
+        if (Abs(pos.x) < 92 && Abs(pos.y) < 56) pos.y = pos.y < 0 ? -56 : 56;
+        drillBreak.anchoredPosition = pos;
+        drillMeter.localScale = new Vector3(omega.DrillOpening, 1, 1);
+    }
+
+    void ShowCrown(IDuelBoss boss, Camera view, bool bow)
     {
         var pos = view.WorldToViewportPoint(boss.CrownPoint);
-        bool open = bow && boss.CrownOpen && pos.z > 0 && pos.x > .03f && pos.x < .97f && pos.y > .06f;
+        bool open = (bow || boss is OmegaChesstron { Enraged: true }) && boss.CrownOpen &&
+            pos.z > 0 && pos.x > .03f && pos.x < .97f && pos.y > .06f;
+        if (boss is OmegaChesstron omega)
+        {
+            if (open) crownMeter.localScale = new Vector3(omega.CrownTime, 1, 1);
+
+            bool blocked = omega.ShotBlocked && !omega.Fallen;
+            bool stunned = omega.CrownStun > 0 && omega.CrownDamage > 0;
+            crownHit.gameObject.SetActive(blocked || stunned);
+            if (blocked || stunned)
+            {
+                crownDamage.fontSize = blocked ? 24 : 36;
+                crownDamage.text = blocked ? "포격 -1" : $"-{omega.CrownDamage}";
+                stunMeter.parent.gameObject.SetActive(!blocked);
+                float t = blocked ? 1 : Clamp01(omega.CrownStun / omega.CrownStunDuration);
+                crownHit.localScale = Vector3.one * (.82f * SmoothStep(0, 1, t * 6));
+                stunMeter.localScale = new Vector3(t, 1, 1);
+            }
+        }
         crown.gameObject.SetActive(open);
         if (!open)
         {
@@ -375,15 +591,106 @@ public sealed class DuelUI : MonoBehaviour
 
         // 왕관이 위쪽 시야 밖으로 벗어나면 화면 끝에서 방향만 알려 준다.
         crownTime += Time.unscaledDeltaTime;
-        bool above = pos.y > .83f;
-        pos.y = Min(pos.y, .83f);
+        float limit = SceneCut.Omega ? .765f : .83f;
+        bool above = pos.y > limit;
+        pos.y = Min(pos.y, limit);
         crown.anchoredPosition = Vector2.Scale(hud.rect.size, (Vector2)pos - Middle);
-        crown.localScale = Vector3.one * (above ? .63f : 1 + .42f * Exp(-16 * crownTime) + .07f * Sin(15 * crownTime));
+        float scale = SceneCut.Omega ? 1 : 1 + .42f * Exp(-16 * crownTime) + .07f * Sin(15 * crownTime);
+        crown.localScale = Vector3.one * (above ? .63f : scale);
     }
 
-    public void UpdateCombat(int hp, Tormentor boss, float dash, float hurt, float hit, bool bow, Camera view)
+    /// <summary>카메라 뒤로 넘어간 표식도 좌우가 뒤집히지 않게 화면 좌표로 옮긴다.</summary>
+    Vector2 Project(Camera view, Vector3 point)
+    {
+        Vector3 local = view.transform.InverseTransformPoint(point);
+        local.z = Max(view.nearClipPlane, local.z);
+        Vector2 screen = view.WorldToViewportPoint(view.transform.TransformPoint(local));
+        return Vector2.Scale(hud.rect.size, screen - Middle);
+    }
+
+    /// <summary>되돌린 폭탄이 보스에게 입힌 피해를 그로기 표시 오른쪽에 잠시 띄운다.</summary>
+    void ShowBombCounter(OmegaChesstron omega)
+    {
+        float t = omega.CounterFlash;
+        if (t <= 0 && !counterHit.gameObject.activeSelf) return;
+        float strike = SmoothStep(0, 1, InverseLerp(.63f, .96f, t));
+        enemy.color = Color.Lerp(Red, Gold, omega.CounterDamage > 0 ? strike : 0);
+
+        if (t > 0 && !counterHit.gameObject.activeSelf)
+        {
+            counterDamage.fontSize = omega.CounterDamage > 0 ? 37 : 25;
+            counterDamage.text = omega.CounterDamage > 0 ? $"-{omega.CounterDamage}" : $"{omega.CounterGuns} HIT";
+        }
+        counterHit.gameObject.SetActive(t > 0);
+        counterHit.localScale = Vector3.one * (.82f * SmoothStep(0, 1, t * 6));
+    }
+
+    /// <summary>폭탄의 방향과 남은 시간, 저공 전열 및 2페이즈 공격의 예고를 표시한다.</summary>
+    void ShowOmegaWarning(OmegaChesstron omega, Camera view)
+    {
+        var bomb = omega.Bomb;
+        Vector2 size = hud.rect.size;
+        float seconds = omega.DangerSeconds;
+        float duration = 1.6f;
+        bombPointer.gameObject.SetActive(bomb.Active);
+        if (!bomb.Active) pushedAt = 0;
+        if (bomb.Active)
+        {
+            // 폭탄이 시야 아래로 굴러가도 화면 가장자리에서 방향을 가리킨다.
+            Vector2 target = Project(view, bomb.Center);
+            Vector2 pos = target + Vector2.left * 63;
+            if (Abs(pos.x) < 58 && Abs(pos.y) <= 55) pos.x = -58;
+            if (Abs(pos.x) < 135 && pos.y < -55 && pos.y > -158) pos.x = -135;
+            pos.x = Clamp(pos.x, -size.x * .46f, size.x * .46f);
+            pos.y = Clamp(pos.y, -size.y * .42f, size.y * .32f);
+            bombPointer.anchoredPosition = pos;
+            bombPointer.localRotation = Quaternion.Euler(0, 0, Vector2.SignedAngle(Vector2.right, target - pos));
+            seconds = bomb.Remaining;
+            duration = OmegaBomb.FuseTime;
+            if (bomb.Pushed && pushedAt == 0) pushedAt = seconds;
+            fuse.localScale = Vector3.one * (bomb.Pushed ? 1 + .35f * Exp(-10 * (pushedAt - seconds)) : 1);
+        }
+
+        bool center = omega.Enraged || omega.LowVolley || omega.WakeWarning > 0;
+        bool show = seconds > 0 && (bomb.Active || center);
+        alert.gameObject.SetActive(show);
+        if (!show) return;
+        alert.anchorMin = alert.anchorMax = center ? Middle : Vector2.zero;
+        alert.anchoredPosition = center ? Vector2.down * 112 : vital.anchoredPosition + new Vector2(-105, 101);
+        impact.gameObject.SetActive(!bomb.Active && !omega.LowVolley);
+        rook.gameObject.SetActive(omega.LowVolley);
+        fuse.gameObject.SetActive(bomb.Active);
+        dangerTime.localScale = new Vector3(Clamp01(seconds / duration), 1, 1);
+        float urgent = SmoothStep(0, 1, 1 - seconds / .5f);
+        dangerBand.color = Color.Lerp(Black, Red, urgent);
+        alert.localScale = Vector3.one * (omega.Enraged ? .95f + urgent * (.15f + .06f * Cos(seconds * PI * 8)) : .78f);
+    }
+
+    /// <summary>실제로 잃은 체력을 체력 바 옆에 띄우고 손실 구간을 잠시 남긴다.</summary>
+    void ShowPlayerDamage(int hp)
+    {
+        if (lastHP < 0) lifeTrail.localScale = new Vector3(hp / 100f, 1, 1);
+        if (hp < lastHP)
+        {
+            lossTime = .62f;
+            hpLoss.text = $"-{lastHP - hp} HP";
+        }
+        else lossTime = Max(0, lossTime - Time.unscaledDeltaTime);
+
+        if (lossTime < .42f)
+        {
+            float fill = MoveTowards(lifeTrail.localScale.x, hp / 100f, Time.unscaledDeltaTime * .7f);
+            lifeTrail.localScale = new Vector3(fill, 1, 1);
+        }
+        hpLoss.gameObject.SetActive(lossTime > 0);
+        if (lossTime <= 0) return;
+        hpLoss.color = Color.Lerp(Color.clear, Paper, SmoothStep(0, 1, lossTime / .17f));
+    }
+
+    public void UpdateCombat(int hp, IDuelBoss boss, float dash, float hurt, float hit, bool bow, Camera view)
     {
         if (lastHP < 0) delayedLife = boss.Health;
+        ShowPlayerDamage(hp);
         if (lastHP != hp)
         {
             lastHP = hp;
@@ -392,31 +699,86 @@ public sealed class DuelUI : MonoBehaviour
             life.localScale = new Vector3(hp / 100f, 1, 1);
         }
         dodge.localScale = new Vector3(dash, 1, 1);
-        enemy.localScale = new Vector3(boss.Health, 1, 1);
-        delayedLife = MoveTowards(delayedLife, boss.Health, Time.unscaledDeltaTime * .12f);
-        damageTrail.localScale = new Vector3(delayedLife, 1, 1);
-        guard.gameObject.SetActive(boss.Enraged);
-        phase.text = boss.Enraged ? "PHASE  II" : "PHASE  I";
-        phase.color = boss.Enraged ? Gold : Paper;
-        for (int i = 0; i < brokenPawns.Length; i++) brokenPawns[i].color = i < boss.Broken ? Red : Paper;
+        var omega = boss as OmegaChesstron;
+        bool paired = omega is { Enraged: true };
+        if (omega != null && pairHealth.gameObject.activeSelf != paired)
+        {
+            singleHealth.gameObject.SetActive(!paired);
+            pairHealth.gameObject.SetActive(paired);
+            for (int i = 0; i < pawns.Length; i++)
+                pawns[i].SetDurability(paired ? omega.PartDurability(i) : omega.PawnDurability);
+        }
+        if (paired)
+        {
+            knightBar.Show(omega.KnightHealth);
+            drillBar.Show(omega.DrillHealth);
+        }
+        else
+        {
+            enemy.rectTransform.localScale = new Vector3(boss.Health, 1, 1);
+            delayedLife = MoveTowards(delayedLife, boss.Health, Time.unscaledDeltaTime * .12f);
+            damageTrail.localScale = new Vector3(delayedLife, 1, 1);
+            guard.gameObject.SetActive(omega != null ? omega.Braced : boss.Enraged);
+            phase.text = boss.Enraged ? "PHASE  II" : "PHASE  I";
+            phase.color = boss.Enraged ? Gold : Paper;
+            for (int i = 0; i < brokenPawns.Length; i++) brokenPawns[i].color = i < boss.Broken ? Red : Paper;
+        }
+        var transition = omega?.Transition;
+        bool fused = omega is { ShowBreakGauge: true };
+        if (fusionMarks)
+        {
+            fusionMarks.gameObject.SetActive(fused);
+            status.rectTransform.anchoredPosition = new Vector2(fused ? 51 : 0, 3);
+        }
 
         bool exposed = boss.Fallen || boss.Counter;
         float warn = boss.WakeWarning;
-        opening.gameObject.SetActive(exposed);
-        if (exposed)
+        opening.gameObject.SetActive(exposed || warn > 0 || transition != null || fused);
+        if (transition != null || fused)
+        {
+            edge.color = fused ? Color.Lerp(Gold, Paper, omega.BreakFlash) : Gold;
+            status.color = Black;
+            status.text = transition ?? "합체";
+            openingTime.localScale = fused ? new Vector3(omega.BreakProgress, 1, 1) : Vector3.zero;
+            if (fused)
+            {
+                for (int i = 0; i < couplings.Length; i++)
+                    couplings[i].color = omega.BreakProgress * 4 >= i + 1 ? Red : edge.color;
+            }
+        }
+        else if (exposed || warn > 0)
         {
             edge.color = warn > 0 ? Red : Gold;
             status.color = warn > 0 ? Paper : Black;
             status.text = warn > 0 ? "반격" : boss.Fallen ? "그로기" : "킹 노출";
             openingTime.localScale = new Vector3(boss.Opening, 1, 1);
         }
-        alert.gameObject.SetActive(warn > 0);
-        if (warn > 0) alert.localScale = Vector3.one * (.78f + .2f * Abs(Sin(warn * PI * 3)) + .22f * warn);
+        if (omega != null)
+        {
+            ShowBombCounter(omega);
+            ShowOmegaWarning(omega, view);
+        }
+        else
+        {
+            alert.gameObject.SetActive(warn > 0);
+            if (warn > 0) alert.localScale = Vector3.one * (.78f + .2f * Abs(Sin(warn * PI * 3)) + .22f * warn);
+        }
         bowIcon.gameObject.SetActive(bow);
         swordIcon.gameObject.SetActive(!bow);
-        TrackTargets(boss, view, bow, exposed);
-        ShowCrown(boss, view, bow);
-        ShowArmWarning(boss, view);
+        if (transition == null && !(omega != null && warn > 0)) TrackTargets(boss, view, bow, exposed, paired ? omega : null);
+        else
+        {
+            foreach (var mark in pawns) mark.root.gameObject.SetActive(false);
+            king.gameObject.SetActive(false);
+        }
+        if (paired && omega.KnightHealth <= 0)
+        {
+            crown.gameObject.SetActive(false);
+            crownHit.gameObject.SetActive(false);
+        }
+        else ShowCrown(boss, view, bow);
+        if (paired) ShowDrillOpening(omega, view);
+        if (omega == null || omega.Enraged) ShowArmWarning(boss, view);
         injury.color = new Color(.78f, .03f, .08f, hurt * .09f);
         hitTint.color = new Color(1, .92f, .64f, hit * .055f);
         hitMarker.gameObject.SetActive(hit > .05f);

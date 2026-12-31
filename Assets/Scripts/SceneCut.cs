@@ -11,6 +11,7 @@ public sealed class SceneCut : System.IDisposable
     public static (bool won, float time, int health, int enemy) Last { get; set; }
     public static bool Retry { get; private set; }
     public static bool Returning { get; private set; }
+    public static bool Omega { get; private set; }
     public static bool StartInPhaseTwo { get; private set; }
     public static Difficulty Level { get; private set; }
     const string PhaseTwoKey = "Tormentor.ReachedPhaseTwo";
@@ -29,6 +30,7 @@ public sealed class SceneCut : System.IDisposable
     {
         Retry = false;
         Returning = false;
+        Omega = false;
         StartInPhaseTwo = false;
         Level = Difficulty.Normal;
         Last = default;
@@ -43,17 +45,20 @@ public sealed class SceneCut : System.IDisposable
         print.SetFloat("_Slide", 1);
     }
 
+    public static bool CanStartSecondPhase(bool omega) => omega ? Application.isEditor : PhaseTwoUnlocked;
+
     public static void UnlockPhaseTwo()
     {
-        if (PhaseTwoUnlocked) return;
+        if (Omega || PhaseTwoUnlocked) return;
         PlayerPrefs.SetInt(PhaseTwoKey, 1);
         PlayerPrefs.Save();
     }
 
-    /// <summary>메인에서 고른 시작 페이즈와 난이도를 재도전에도 유지한다.</summary>
-    public void StartGame(bool phaseTwo, Difficulty level)
+    /// <summary>메인에서 고른 보스, 시작 페이즈와 난이도를 재도전에도 유지한다.</summary>
+    public void StartGame(bool phaseTwo, Difficulty level, bool omega = false)
     {
-        StartInPhaseTwo = phaseTwo && PhaseTwoUnlocked;
+        Omega = omega;
+        StartInPhaseTwo = phaseTwo && CanStartSecondPhase(omega);
         Level = level;
         To(Game);
     }

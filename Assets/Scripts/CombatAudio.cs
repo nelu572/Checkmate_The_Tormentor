@@ -256,6 +256,64 @@ public sealed class CombatAudio : MonoBehaviour
             Tone(time + .003f, .42f * gain, .035f, 323 + 142 * (i % 5), 74);
         }
         Save("break");
+        if (!SceneCut.Omega) return;
+
+        // 시한폭탄의 외피가 찢어지는 순간에 저음이 터지고, 잔향 사이로 금속과 나무 조각이 떨어진다.
+        Begin(1.48f);
+        Noise(0, 2.25f, .041f, 570, 9800);
+        Tone(.003f, 1.65f, .22f, 42, 213);
+        Tone(.014f, .85f, .16f, 89, 105);
+        Noise(.009f, 3.5f, .26f, 38, 880);
+        Noise(.036f, 1.28f, .14f, 250, 4200, .019f);
+        Noise(.115f, 1.88f, .38f, 53, 540, .083f);
+        Noise(.226f, .63f, .29f, 170, 1740, .066f);
+        for (int i = 0; i < 15; i++)
+        {
+            float time = .12f + .004f * i * i + .043f * (float)noise.NextDouble();
+            float gain = 1 / (1 + .17f * i);
+            Noise(time, .94f * gain, .019f, 890, 8500);
+            if (i % 3 == 0) Tone(time, .18f * gain, .084f, 1730 + 119 * i, 34);
+            else Tone(time, .35f * gain, .024f, 316 + 77 * (i % 4), 92);
+        }
+        Save("detonate");
+
+        // 두 허리포의 걸쇠가 차례로 걸리고 포신이 제자리로 미끄러지는 소리다.
+        Begin(.61f);
+        for (int i = 0; i < 2; i++)
+        {
+            float t = i * .12f;
+            Tone(t, .78f, .054f, 157 - 30 * i, 215);
+            Tone(t, .32f, .034f, 870 - 124 * i, 202);
+            Noise(t, .86f, .027f, 890, 5700);
+        }
+        Noise(.16f, .86f, .15f, 165, 2680, .085f);
+        Tone(.33f, .72f, .085f, 75, 146);
+        Noise(.33f, .83f, .043f, 310, 3700);
+        Save("rammer");
+
+        // 작은 걸쇠는 두 번 짧게, 무거운 기물은 낮은 목재 충돌 뒤에 핀이 걸리는 소리로 구별한다.
+        Begin(.17f);
+        Noise(0, 2.8f, .008f, 1150, 9800);
+        Noise(.006f, 1.52f, .021f, 210, 2700);
+        Tone(.002f, .30f, .011f, 514);
+        Tone(.004f, .12f, .026f, 1981);
+        Noise(.042f, 2.38f, .009f, 760, 7150);
+        Noise(.047f, 1.64f, .025f, 105, 1170);
+        Tone(.042f, .50f, .023f, 129, 23);
+        Noise(.069f, .76f, .006f, 1820, 9700);
+        Save("latch");
+
+        Begin(.29f);
+        Noise(0, 2.14f, .014f, 340, 6600);
+        Noise(.004f, 3.81f, .067f, 56, 790);
+        Tone(0, .90f, .064f, 62, 33);
+        Tone(.001f, .40f, .021f, 172, 13);
+        Tone(.002f, .27f, .015f, 409);
+        Noise(.039f, .88f, .014f, 580, 4400);
+        Noise(.065f, 2.62f, .008f, 1210, 8200);
+        Tone(.066f, .23f, .013f, 776);
+        Noise(.079f, 1.11f, .017f, 240, 3700);
+        Save("clunk");
     }
 
     public void Play(string cue, float gain = 1) => source.PlayOneShot(clips[cue], .76f * gain);

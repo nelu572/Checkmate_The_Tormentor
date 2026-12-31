@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -21,11 +22,11 @@ public sealed class CombatEffects : MonoBehaviour
         public bool chip;
     }
 
-    enum Shape { Circle, Lane, Ring, Wave, Glint, Pulse, Surge }
+    enum Shape { Circle, Lane, Ring, Wave, Glint, Pulse, Surge, Trajectory }
 
     Flight shot; // 다음 화살을 메기 전에 직전 화살이 도착한다.
     readonly Fragment[] fragments = new Fragment[48];
-    readonly MeshRenderer[] zones = new MeshRenderer[4];
+    readonly List<MeshRenderer> zones = new(4);
     MeshRenderer marker;
     int next, zoneCount;
     Material gold, white, walnut, maple;
@@ -52,11 +53,11 @@ public sealed class CombatEffects : MonoBehaviour
         var material = new Material(Resources.Load<Shader>("CombatWarning"));
         Vector3[] corners = { new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1), new(1, 0, -1) };
         var zone = Forge.MeshPart(transform, "Impact area", corners, new[] { 0, 1, 2, 0, 2, 3 }, material);
-        zones[0] = zone.GetComponent<MeshRenderer>();
+        zones.Add(zone.GetComponent<MeshRenderer>());
         zones[0].shadowCastingMode = ShadowCastingMode.Off;
         zones[0].enabled = false;
-        for (int i = 1; i < zones.Length; i++)
-            zones[i] = Instantiate(zones[0], transform);
+        for (int i = 1; i < 4; i++)
+            zones.Add(Instantiate(zones[0], transform));
 
         marker = Instantiate(zones[0], transform);
         marker.name = "Piece marker";
@@ -114,15 +115,25 @@ public sealed class CombatEffects : MonoBehaviour
         ApplyWarning(marker, Shape.Glint, progress, Vector2.one);
     }
 
-    public void Circle(Vector3 center, float radius, float progress) =>
-        Show(Shape.Circle, center, Quaternion.identity, radius, progress);
+    public void Circle(Vector3 center, float radius, float progress, bool tracking = false) =>
+        Show(Shape.Circle, center, Quaternion.identity, radius, progress, tracking: tracking);
 
-    public void Lane(Vector3 start, Vector3 end, float halfWidth, float progress)
+    public void Lane(Vector3 start, Vector3 end, float halfWidth, float progress, bool tracking = false)
     {
         Vector3 travel = end - start;
         travel.y = 0;
         var rotation = travel == Vector3.zero ? Quaternion.identity : Quaternion.LookRotation(travel);
-        Show(Shape.Lane, (start + end) * .5f, rotation, halfWidth, progress, travel.magnitude * .5f);
+        Show(Shape.Lane, (start + end) * .5f, rotation, halfWidth, progress, travel.magnitude * .5f, tracking);
+    }
+
+    /// <summary>가슴 높이를 기준으로 한 탄도의 단면을 탄 한 발당 바닥 표시 하나로 그린다.</summary>
+    public void Trajectory(Vector3 start, Vector3 end, float radius, float curve, float step, bool locked)
+    {
+        Vector3 travel = end - start;
+        travel.y = 0;
+        var rotation = travel == Vector3.zero ? Quaternion.identity : Quaternion.LookRotation(travel);
+        warning.SetVector("_Path", new Vector4(start.y, end.y, curve, step));
+        Show(Shape.Trajectory, (start + end) * .5f, rotation, radius, .58f, travel.magnitude * .5f, !locked);
     }
 
     public void Ring(Vector3 center, float radius, float halfWidth, float progress) =>
@@ -138,18 +149,20 @@ public sealed class CombatEffects : MonoBehaviour
         Show(Shape.Pulse, center, Quaternion.identity, radius, strength, front);
 
     // 판정 경계 바깥에 빛 번짐을 그릴 공간을 남긴다.
-    void Show(Shape shape, Vector3 center, Quaternion rotation, float radius, float progress, float extra = 0)
+    void Show(Shape shape, Vector3 center, Quaternion rotation, float radius, float progress, float extra = 0, bool tracking = false)
     {
+        // 여러 포탄의 착탄 예고가 겹치면 부족한 만큼만 늘리고 다음 공격에 재사용한다.
+        if (zoneCount == zones.Count) zones.Add(Instantiate(zones[0], transform));
         var zone = zones[zoneCount++];
         float x = radius + .65f + (shape == Shape.Ring ? extra : 0);
-        float z = x + (shape == Shape.Lane ? extra : 0);
+        float z = x + (shape is Shape.Lane or Shape.Trajectory ? extra : 0);
         center.y = .032f;
         zone.transform.SetPositionAndRotation(center, rotation);
         zone.transform.localScale = new Vector3(x, 1, z);
-        ApplyWarning(zone, shape, progress, new Vector2(x, z), radius, extra);
+        ApplyWarning(zone, shape, progress, new Vector3(x, z, tracking ? 1 : 0), radius, extra);
     }
 
-    void ApplyWarning(MeshRenderer zone, Shape shape, float progress, Vector2 extents, float radius = 0, float extra = 0)
+    void ApplyWarning(MeshRenderer zone, Shape shape, float progress, Vector3 extents, float radius = 0, float extra = 0)
     {
         warning.SetVector("_Attack", new Vector4(radius, Mathf.Clamp01(progress), (float)shape, extra));
         warning.SetVector("_Extents", extents);
@@ -157,7 +170,9 @@ public sealed class CombatEffects : MonoBehaviour
         zone.enabled = true;
     }
 
-    public void Sparks(Vector3 point, bool heavy) => Burst(point, heavy, false, heavy ? 32 : 15);
+    // 광역 피격 때는 먼저 맞은 포의 불꽃과 나무 파편이 덮이지 않도록 나눠 쓴다.
+    public void Sparks(Vector3 point, bool heavy, int targets = 1) =>
+        Burst(point, heavy, false, Mathf.Min(heavy ? 32 : 15, fragments.Length / targets));
 
     public void Clash(Vector3 point, float scale = 1, int count = 36) => Burst(point, false, true, count, scale);
 
@@ -172,19 +187,20 @@ public sealed class CombatEffects : MonoBehaviour
         }
     }
 
-    public void BreakPawn(Vector3 point)
+    public void BreakPawn(Vector3 point, float scale = 1, int targets = 1)
     {
-        for (int i = 0; i < fragments.Length; i++)
+        int count = fragments.Length / targets;
+        for (int i = 0; i < count; i++)
         {
             bool wood = i % 4 != 0;
             var direction = Random.onUnitSphere;
-            var position = point + direction * Random.Range(.13f, .65f);
+            var position = point + direction * (Random.Range(.13f, .65f) * scale);
             var velocity = direction * Random.Range(3f, 8f) + Vector3.up * 4;
             var size = wood
                 ? new Vector3(i % 3 == 0 ? .22f : .08f, .075f, Random.Range(.26f, .74f))
                 : new Vector3(.045f, .04f, Random.Range(.39f, .82f));
             var material = wood ? (i % 5 == 0 ? walnut : maple) : (i % 8 == 0 ? white : gold);
-            Emit(position, velocity, size, material, wood);
+            Emit(position, velocity * scale, size * scale, material, wood);
         }
     }
 

@@ -4,6 +4,7 @@ Shader "Checkmate/CombatWarning"
     {
         _Attack ("Attack", Vector) = (1, 0, 0, 0)
         _Extents ("Extents", Vector) = (1, 1, 0, 0)
+        _Path ("Flight path", Vector) = (0, 0, 0, 1)
     }
     SubShader
     {
@@ -20,7 +21,8 @@ Shader "Checkmate/CombatWarning"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _Attack; // 반경, 진행도, 모양, 모양별 추가 값
-                float4 _Extents;
+                float4 _Extents; // 표시 크기와 조준 추적 여부
+                float4 _Path; // 양 끝 높이, 포물선 계수, 정규화한 구간 간격
             CBUFFER_END
 
             struct Varyings
@@ -70,6 +72,25 @@ Shader "Checkmate/CombatWarning"
                     + .25 * glow + .85 * rim + .65 * sweep;
                 float fade = front > 0 ? strength : smoothstep(0, .16, strength);
                 return half4(color, saturate(alpha) * fade);
+            }
+
+            // 탄도 선분까지의 최단 거리를 사용해 산탄 한 발 안에서 경계가 겹치는 것을 막는다.
+            float FlightDistance(float2 p, float span)
+            {
+                float2 a = float2(-span, _Path.x);
+                float nearest = 1e6;
+                int count = (int)ceil(1 / max(_Path.w, .001));
+                [loop] for (int j = 1; j <= count; j++)
+                {
+                    float u = min(1, j * _Path.w);
+                    float2 b = float2((2 * u - 1) * span, lerp(_Path.x, _Path.y, u) + _Path.z * u * (1 - u));
+                    float2 segment = b - a;
+                    float2 delta = float2(p.y, 0) - a;
+                    delta -= segment * saturate(dot(delta, segment) / max(dot(segment, segment), .000001));
+                    nearest = min(nearest, dot(delta, delta));
+                    a = b;
+                }
+                return sqrt(p.x * p.x + nearest);
             }
 
             half4 Frag(Varyings i) : SV_Target
@@ -123,14 +144,21 @@ Shader "Checkmate/CombatWarning"
                     boundary = extra - abs(r - radius);
                     front = r - radius - (2 * t - 1) * extra;
                 }
+                else if (shape == 7)
+                {
+                    boundary = radius - FlightDistance(i.local, extra);
+                    front = radius;
+                }
                 float edge = abs(boundary);
                 float aa = min(.18, fwidth(boundary));
-                float wave = step(2.5, shape);
+                float wave = shape == 3 ? 1 : 0;
                 float width = lerp(.072, .19, wave);
                 float rim = 1 - smoothstep(width, width + .04 + aa, edge);
                 float bloom = exp(-edge * lerp(8, 4, wave));
                 float charge = 1 - smoothstep(.03, .115 + aa, abs(front));
                 float inside = smoothstep(0, .045, boundary) * (1 - wave);
+                if (_Extents.z > .5)
+                    return half4(1.55, .68, .06, .62 * rim + .2 * bloom + .1 * inside);
                 float alpha = saturate(.87 * rim + .54 * bloom + inside * (.15 + .22 * t + .51 * charge + .33 * chevron));
                 half3 col = lerp(half3(1, .036, .006), half3(2.2, .35, .022), rim + .3 * inside * charge);
                 col += half3(.4, .49, .16) * rim * (wave + (1 - wave) * pow(t, 5));
