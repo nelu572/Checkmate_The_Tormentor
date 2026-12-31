@@ -206,6 +206,18 @@ public sealed class DuelCamera
         }
     }
 
+    public void Rook(float t, bool unveiling, Vector3 player, float shake, bool bow)
+    {
+        var root = rig.transform;
+        float p = SmoothStep(0, 1, InverseLerp(.04f, .79f, t));
+        float back = SmoothStep(0, 1, InverseLerp(.78f, 1, t));
+        var eye = unveiling ? new Vector3(-10 + 14 * p, 3 - p, 13 + 5 * p)
+            : new Vector3(8 - 13 * p, 1.1f + 2 * p, 9 + 5 * p);
+        float height = unveiling ? Lerp(3.4f, 5.7f, p) : Lerp(4, 5.61f, back);
+        Shot(Vector3.Lerp(root.TransformPoint(eye), player + 1.72f * Vector3.up, back),
+            root.position + height * Vector3.up, Lerp(unveiling ? 56 : 49, bow ? 79 : 74, back), shake);
+    }
+
     public void Roar(Tormentor boss, bool bow)
     {
         var root = rig.transform;

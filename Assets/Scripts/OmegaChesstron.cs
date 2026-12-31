@@ -2,7 +2,7 @@ using UnityEngine;
 using static UnityEngine.Mathf;
 
 /// <summary>포를 파괴해 그로기를 열고 분리된 두 기체와도 싸우는 오메가체스트론 전투이다.</summary>
-internal sealed partial class OmegaChesstron : IDuelBoss
+internal sealed partial class OmegaChesstron : ICrownBoss
 {
     const float MaxHealth = 980;
     float DownTime => Enraged ? OmegaPair.LandingTime + CrashSettle + Restart + (easy ? 4.05f : scale < 1 ? 2.7f : 2.3f)

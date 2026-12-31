@@ -8,6 +8,18 @@ public interface IDuelBoss
     float BowImpact { get; }
     Vector3 SweepDirection { get; }
     bool Enraged { get; }
+    bool Transitioning { get; }
+
+    int Tick(float dt, Vector3 player, bool evading);
+    Vector3 KeepClear(Vector3 player);
+    void Shoot(Vector3 eye, Vector3 direction, Vector3 tip, float pull);
+    bool Strike(Vector3 eye, Vector3 forward, bool finisher, out bool heavy);
+    void Finish(float elapsed);
+}
+
+/// <summary>폰의 내구도와 왕관 노출을 화면에 표시하는 보스의 규약이다.</summary>
+public interface ICrownBoss : IDuelBoss
+{
     (Vector3 point, float progress) ArmCue { get; }
 
     int PawnDurability { get; }
@@ -22,10 +34,4 @@ public interface IDuelBoss
     bool Counter { get; }
     float Opening { get; }
     float WakeWarning { get; }
-
-    int Tick(float dt, Vector3 player, bool evading);
-    Vector3 KeepClear(Vector3 player);
-    void Shoot(Vector3 eye, Vector3 direction, Vector3 tip, float pull);
-    bool Strike(Vector3 eye, Vector3 forward, bool finisher, out bool heavy);
-    void Finish(float elapsed);
 }

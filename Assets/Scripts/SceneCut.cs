@@ -3,6 +3,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 public enum Difficulty { Easy, Normal, Hard }
+public enum BossKind { Tormentor, BigRook, Omega }
 
 /// <summary>한 판의 결과를 전달하고, 체스판이 화면을 덮은 순간에만 씬을 교체한다.</summary>
 public sealed class SceneCut : System.IDisposable
@@ -11,11 +12,14 @@ public sealed class SceneCut : System.IDisposable
     public static (bool won, float time, int health, int enemy) Last { get; set; }
     public static bool Retry { get; private set; }
     public static bool Returning { get; private set; }
-    public static bool Omega { get; private set; }
+    public static BossKind Boss { get; private set; }
+    public static bool Rook => Boss == BossKind.BigRook;
+    public static bool Omega => Boss == BossKind.Omega;
     public static bool StartInPhaseTwo { get; private set; }
     public static Difficulty Level { get; private set; }
-    const string PhaseTwoKey = "Tormentor.ReachedPhaseTwo";
-    public static bool PhaseTwoUnlocked => PlayerPrefs.GetInt(PhaseTwoKey) == 1;
+    static string PhaseTwoKey => Rook ? "BigRook.ReachedPhaseTwo" : "Tormentor.ReachedPhaseTwo";
+    public static bool PhaseTwoUnlocked => !Omega && PlayerPrefs.GetInt(PhaseTwoKey) == 1;
+    public static bool CanStartSecondPhase => Omega ? Application.isEditor : PhaseTwoUnlocked;
 
     readonly RawImage mask;
     readonly Material print;
@@ -30,7 +34,7 @@ public sealed class SceneCut : System.IDisposable
     {
         Retry = false;
         Returning = false;
-        Omega = false;
+        Boss = BossKind.Tormentor;
         StartInPhaseTwo = false;
         Level = Difficulty.Normal;
         Last = default;
@@ -45,7 +49,7 @@ public sealed class SceneCut : System.IDisposable
         print.SetFloat("_Slide", 1);
     }
 
-    public static bool CanStartSecondPhase(bool omega) => omega ? Application.isEditor : PhaseTwoUnlocked;
+    public static void SelectBoss(BossKind boss) => Boss = boss;
 
     public static void UnlockPhaseTwo()
     {
@@ -55,10 +59,9 @@ public sealed class SceneCut : System.IDisposable
     }
 
     /// <summary>메인에서 고른 보스, 시작 페이즈와 난이도를 재도전에도 유지한다.</summary>
-    public void StartGame(bool phaseTwo, Difficulty level, bool omega = false)
+    public void StartGame(bool phaseTwo, Difficulty level)
     {
-        Omega = omega;
-        StartInPhaseTwo = phaseTwo && CanStartSecondPhase(omega);
+        StartInPhaseTwo = phaseTwo && CanStartSecondPhase;
         Level = level;
         To(Game);
     }

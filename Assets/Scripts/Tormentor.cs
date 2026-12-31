@@ -5,7 +5,7 @@ using static TormentorRig.Motion;
 using Motion = TormentorRig.Motion;
 
 /// <summary>거신병의 두 전투 페이즈와 클립 프레임에 맞춘 공격 판정을 관리한다.</summary>
-public sealed class Tormentor : MonoBehaviour, IDuelBoss
+public sealed class Tormentor : MonoBehaviour, ICrownBoss
 {
     const int MaxHealth = 900;
     const float BoardLimit = 17.5f; // 돌진 때 대각선으로 뻗는 앞발과 받침의 폭까지 남긴다.

@@ -7,6 +7,7 @@ Shader "Checkmate/TurnedWood"
         _UseUV("Use mesh UV", Float) = 0
         [HideInInspector] _PawnDamage("Pawn damage", Vector) = (0,0,0,0)
         [HideInInspector] _PawnFlash("Pawn flash", Vector) = (0,0,0,0)
+        [HideInInspector] _LegFlash("Leg flash", Vector) = (0,0,0,0)
         [HideInInspector] _CrownLight("Crown light", Float) = 0
         [HideInInspector] _Cull("Cull", Float) = 2
     }
@@ -32,6 +33,7 @@ Shader "Checkmate/TurnedWood"
                 float _UseUV;
                 float4 _PawnDamage;
                 float4 _PawnFlash;
+                float4 _LegFlash;
                 float _CrownLight;
             CBUFFER_END
 
@@ -68,6 +70,8 @@ Shader "Checkmate/TurnedWood"
                     o.pawn = float4(piece.yzw, _PawnDamage[index]);
                     o.flash = _PawnFlash[index];
                 }
+                else if (piece.x >= 5 && piece.x <= 8)
+                    o.flash = _LegFlash[(int)piece.x - 5];
                 return o;
             }
 

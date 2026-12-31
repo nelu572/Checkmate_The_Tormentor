@@ -16,12 +16,12 @@ public sealed class MenuScreen : MonoBehaviour
     ChessPoster poster;
     SceneCut cut;
     CutMenu menu, bosses, levels, phases, current, next;
-    int selectedBoss;
     Difficulty difficulty;
     float pageTime;
     CombatAudio sound;
     RectTransform title, stamp, controls;
     RectTransform headline, mate, ribbon, star, glint;
+    UnityEngine.UI.Text subtitle;
     bool result, opening, openingReady;
     float elapsed;
     Vector2 drift;
@@ -49,9 +49,8 @@ public sealed class MenuScreen : MonoBehaviour
         current = menu;
         if (!result)
         {
-            selectedBoss = SceneCut.Omega ? 1 : 0;
             difficulty = SceneCut.Level;
-            bosses = Submenu("보스 선택", "거신병", "오메가체스트론", "뒤로");
+            bosses = Submenu("보스 선택", "거신병", "BIG ROOK", "오메가체스트론", "뒤로");
             levels = Submenu("난이도 선택", "쉬움", "보통", "어려움", "뒤로");
         }
         stamp = Group(controls, "Seal", 760, 390, 0, 0, -11);
@@ -79,7 +78,14 @@ public sealed class MenuScreen : MonoBehaviour
     void SwitchMenu(CutMenu target)
     {
         next = target;
-        next.Reset(target == levels ? (int)difficulty : target == bosses ? selectedBoss : 0);
+        next.Reset(target == levels ? (int)difficulty : target == bosses ? (int)SceneCut.Boss : 0);
+        var boss = target == levels || target == phases ? SceneCut.Boss : BossKind.Tormentor;
+        subtitle.text = boss switch
+        {
+            BossKind.BigRook => "B I G    R O O K",
+            BossKind.Omega => "O M E G A   C H E S S T R O N",
+            _ => "T H E    T O R M E N T O R"
+        };
         pageTime = 0;
     }
 
@@ -117,7 +123,7 @@ public sealed class MenuScreen : MonoBehaviour
         ribbon = Group(title, "The Tormentor", 88, -161, 0, 0, -5);
         Cut(ribbon, Band, -5, -6, 500, 64, Black);
         Cut(ribbon, Band, 0, 0, 481, 56, Red);
-        Label(ribbon, "T H E    T O R M E N T O R", 0, 2, 34, Paper, true);
+        subtitle = Label(ribbon, "T H E    T O R M E N T O R", 0, 2, 34, Paper, true);
     }
 
     void ResultTitle()
@@ -125,6 +131,11 @@ public sealed class MenuScreen : MonoBehaviour
         var report = SceneCut.Last;
         Cut(title, Torn, 12, 65, 850, 235, report.won ? Red : Paper, 2);
         headline = Headline(title, report.won ? "VICTORY" : "DEFEAT", 0, 95, 774, 211, report.won ? Paper : Red, -1);
+        if (SceneCut.Rook)
+        {
+            Cut(title, Band, -190, 214, 269, 54, Black, 4);
+            Label(title, "BIG ROOK", -190, 217, 35, Gold, true, 4);
+        }
         Cut(title, Check, 11, -16, 680, 26, Paper);
         ribbon = Group(title, "Record", 0, -111, 0, 0, -4);
         Cut(ribbon, Band, 0, 0, 739, 131, Black);
@@ -136,7 +147,12 @@ public sealed class MenuScreen : MonoBehaviour
             Label(ribbon, value, x, -16, 51, Gold, true);
         }
         Stat(-160, "전투 시간", $"{seconds / 60:00}:{seconds % 60:00}");
-        string enemy = SceneCut.Omega ? "오메가체스트론 체력" : "거신병 체력";
+        string enemy = SceneCut.Boss switch
+        {
+            BossKind.BigRook => "BIG ROOK HP",
+            BossKind.Omega => "오메가체스트론 체력",
+            _ => "거신병 체력"
+        };
         Stat(160, report.won ? "남은 체력" : enemy, report.won ? report.health.ToString() : report.enemy + "%");
         Panel(ribbon, 0, 1, 4, 75, Red, -13);
     }
@@ -172,7 +188,7 @@ public sealed class MenuScreen : MonoBehaviour
             if (bosses.IsBack(pick) || keys?.escapeKey.wasPressedThisFrame == true) SwitchMenu(menu);
             else if (pick >= 0)
             {
-                selectedBoss = pick;
+                SceneCut.SelectBoss((BossKind)pick);
                 SwitchMenu(levels);
             }
         }
@@ -182,19 +198,18 @@ public sealed class MenuScreen : MonoBehaviour
             else if (pick >= 0)
             {
                 difficulty = (Difficulty)pick;
-                bool omega = selectedBoss == 1;
-                if (SceneCut.CanStartSecondPhase(omega))
+                if (SceneCut.CanStartSecondPhase)
                 {
                     phases ??= Submenu("시작 지점", "처음부터", "2페이즈부터", "뒤로");
                     SwitchMenu(phases);
                 }
-                else cut.StartGame(false, difficulty, omega);
+                else cut.StartGame(false, difficulty);
             }
         }
         else if (current == phases)
         {
             if (phases.IsBack(pick) || keys?.escapeKey.wasPressedThisFrame == true) SwitchMenu(levels);
-            else if (pick >= 0) cut.StartGame(pick == 1, difficulty, selectedBoss == 1);
+            else if (pick >= 0) cut.StartGame(pick == 1, difficulty);
         }
         else if (pick == 0) SwitchMenu(bosses);
         else if (pick == 1)

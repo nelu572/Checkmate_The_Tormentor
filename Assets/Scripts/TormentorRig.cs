@@ -26,6 +26,7 @@ public sealed class TormentorRig : MonoBehaviour
     SkinnedMeshRenderer skin;
     readonly Transform[] footSurfaces = new Transform[4];
     readonly MeshRenderer[] footShadows = new MeshRenderer[4];
+    ContactShadows shadows;
     MaterialPropertyBlock wear;
     Vector4 damage, flashes;
     bool lit;
@@ -144,29 +145,15 @@ public sealed class TormentorRig : MonoBehaviour
 
     void BuildShadows()
     {
-        var shade = new Material(Resources.Load<Shader>("ContactShadow"));
-        var plane = new Mesh
-        {
-            name = "Contact",
-            vertices = new Vector3[] { new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1), new(1, 0, -1) },
-            triangles = new[] { 0, 1, 2, 0, 2, 3 }
-        };
-        MeshRenderer Contact(Transform part, float y, float radius)
-        {
-            var shadow = Forge.Group(part, "Contact", Vector3.up * y);
-            shadow.localScale = Vector3.one * radius;
-            shadow.gameObject.AddComponent<MeshFilter>().sharedMesh = plane;
-            var renderer = shadow.gameObject.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = shade;
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            return renderer;
-        }
+        shadows = new ContactShadows();
         for (int i = 0; i < Feet.Length; i++)
-            footShadows[i] = Contact(Feet[i], 3.06f, 2.15f);
-        Contact(LeftHand, 3.45f, 1.65f);
-        Contact(RightHand, 3.45f, 1.65f);
-        Contact(Head, .34f, 2.6f);
+            footShadows[i] = shadows.Add(Feet[i], 3.06f, 2.15f);
+        shadows.Add(LeftHand, 3.45f, 1.65f);
+        shadows.Add(RightHand, 3.45f, 1.65f);
+        shadows.Add(Head, .34f, 2.6f);
     }
+
+    void OnDestroy() => shadows?.Dispose();
 
     public float Frames(Motion motion) => Round(clips[motion].length * Fps);
 
@@ -269,5 +256,34 @@ public sealed class TormentorRig : MonoBehaviour
             pos.y = Lerp(start.position.y, radius, t*t) + Abs(Sin(16 * bounce)) * Exp(-6 * bounce);
             bone.SetPositionAndRotation(pos, Quaternion.Slerp(start.rotation, final, t));
         }
+    }
+}
+
+/// <summary>한 보스의 발과 기물에 공통 메시와 재질로 접지 그림자를 만든다.</summary>
+internal sealed class ContactShadows : System.IDisposable
+{
+    readonly Material shade = new(Resources.Load<Shader>("ContactShadow"));
+    readonly Mesh plane = new()
+    {
+        name = "Contact",
+        vertices = new Vector3[] { new(-1, 0, -1), new(-1, 0, 1), new(1, 0, 1), new(1, 0, -1) },
+        triangles = new[] { 0, 1, 2, 0, 2, 3 }
+    };
+
+    public MeshRenderer Add(Transform part, float y, float radius)
+    {
+        var shadow = Forge.Group(part, "Contact", Vector3.up * y);
+        shadow.localScale = Vector3.one * radius;
+        shadow.gameObject.AddComponent<MeshFilter>().sharedMesh = plane;
+        var renderer = shadow.gameObject.AddComponent<MeshRenderer>();
+        renderer.sharedMaterial = shade;
+        renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        return renderer;
+    }
+
+    public void Dispose()
+    {
+        Object.Destroy(plane);
+        Object.Destroy(shade);
     }
 }

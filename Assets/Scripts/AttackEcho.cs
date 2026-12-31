@@ -7,28 +7,23 @@ using Motion = TormentorRig.Motion;
 public sealed class AttackEcho : System.IDisposable
 {
     const float Exposure = .24f, MeleeExposure = .09f;
-    const int Lanes = 4, Samples = 12, Bursts = 4;
-    const int TrailCount = Lanes * Samples;
     static readonly int PoseId = Shader.PropertyToID("_Pose");
     static readonly int TintId = Shader.PropertyToID("_Tint");
-    static readonly int PointsId = Shader.PropertyToID("_Points");
-    static readonly int RageId = Shader.PropertyToID("_Rage");
     readonly TormentorRig rig;
     readonly Transform root;
     readonly Transform[] bones;
     readonly Matrix4x4[] bind;
     readonly Matrix4x4[] pose = new Matrix4x4[24];
-    readonly Mesh silhouette, streaks;
-    readonly Material ink, light;
+    readonly Mesh silhouette;
+    readonly Material ink;
     readonly MeshRenderer[] prints = new MeshRenderer[3];
     readonly MaterialPropertyBlock[] props = new MaterialPropertyBlock[3];
     readonly float[] life = new float[3];
     readonly bool[] melee = new bool[3];
-    readonly MeshRenderer strokes;
-    readonly Vector4[] points = new Vector4[TrailCount + Bursts]; // 월드 위치와 남은 수명
+    readonly AttackStrokes strokes;
     Motion action;
-    float frame, previous, shutter, sampleTime;
-    int nextPrint, nextBurst;
+    float frame, previous, shutter;
+    int nextPrint;
 
     public AttackEcho(TormentorRig rig)
     {
@@ -38,18 +33,16 @@ public sealed class AttackEcho : System.IDisposable
         bind = skin.sharedMesh.bindposes;
         root = Forge.Group(rig.transform, "Attack echo", Vector3.zero);
         ink = new Material(Resources.Load<Shader>("AttackEcho"));
-        light = new Material(Resources.Load<Shader>("AttackEchoStroke"));
         silhouette = Silhouette(skin.sharedMesh);
         for (int i = 0; i < prints.Length; i++)
         {
-            prints[i] = Layer(silhouette, ink);
+            prints[i] = Layer(root, silhouette, ink);
             props[i] = new MaterialPropertyBlock();
         }
-        streaks = Streaks();
-        strokes = Layer(streaks, light);
+        strokes = new AttackStrokes(root);
     }
 
-    MeshRenderer Layer(Mesh mesh, Material material)
+    internal static MeshRenderer Layer(Transform root, Mesh mesh, Material material)
     {
         var obj = Forge.Group(root, mesh.name, Vector3.zero).gameObject;
         obj.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -77,27 +70,6 @@ public sealed class AttackEcho : System.IDisposable
         return mesh;
     }
 
-    // 앞쪽 사각형은 연속한 두 궤적 표본을 연결하고 마지막 네 개는 타격 섬광을 그린다.
-    static Mesh Streaks()
-    {
-        const int count = Lanes * (Samples - 1) + Bursts;
-        var vertices = new Vector3[count * 4];
-        var indices = new int[count * 6];
-        for (int i = 0; i < count; i++)
-        {
-            int v = i * 4, t = i * 6;
-            vertices[v] = new(-1, 0, i);
-            vertices[v + 1] = new(-1, 1, i);
-            vertices[v + 2] = new(1, 1, i);
-            vertices[v + 3] = new(1, 0, i);
-            indices[t] = indices[t + 3] = v;
-            indices[t + 1] = v + 1;
-            indices[t + 2] = indices[t + 4] = v + 2;
-            indices[t + 5] = v + 3;
-        }
-        return new Mesh { name = "Impact strokes", vertices = vertices, triangles = indices };
-    }
-
     public void Tick(float dt, Tormentor boss)
     {
         previous = action == boss.Action ? frame : 0;
@@ -120,39 +92,21 @@ public sealed class AttackEcho : System.IDisposable
             if (fast || part != null) Capture(part, rage);
         }
 
-        // 높은 주사율에서도 궤적 길이가 짧아지지 않게 표본 저장 간격만 제한한다.
-        sampleTime += dt;
-        for (int i = 0; i < points.Length; i++)
-            points[i].w = Mathf.Max(0, points[i].w - dt / (i < TrailCount ? .145f : .19f));
-        const float interval = 1f / 60;
-        if (sampleTime >= interval)
-        {
-            for (int i = 0; i < TrailCount; i += Samples)
-                System.Array.Copy(points, i, points, i + 1, Samples - 1);
-            sampleTime %= interval;
-        }
-
+        strokes.Advance(dt);
         switch (action)
         {
             case Jump:
-                for (int i = 0; i < Lanes; i++)
+                for (int i = 0; i < rig.Feet.Length; i++)
                     if (boss.Integrity(i) > 0) Trace(rig.Feet[i], 3.06f, 134, i);
                 break;
             case Dash when charging:
                 for (int i = 0; i < 2; i++)
-                    if (boss.Integrity(i) > 0) Sample(rig.Feet[i], 2.82f, i);
+                    if (boss.Integrity(i) > 0) strokes.Sample(rig.Feet[i].TransformPoint(Vector3.up * 2.82f), i);
                 break;
             case KingDrop: Trace(rig.Head, .34f, 106); break;
         }
 
-        bool active = false;
-        for (int i = 0; i < points.Length; i++) active |= points[i].w > 0;
-        if (active)
-        {
-            light.SetVectorArray(PointsId, points);
-            light.SetFloat(RageId, rage);
-        }
-        if (strokes.enabled != active) strokes.enabled = active;
+        strokes.Draw(rage);
     }
 
     Transform MeleePart(Tormentor boss)
@@ -199,38 +153,115 @@ public sealed class AttackEcho : System.IDisposable
         prints[i].SetPropertyBlock(props[i]);
     }
 
-    Vector3 Sample(Transform part, float along, int lane)
-    {
-        Vector3 p = part.TransformPoint(Vector3.up * along);
-        points[lane * Samples] = new Vector4(p.x, p.y, p.z, 1);
-        return p;
-    }
-
     void Trace(Transform part, float along, int at, int lane = 0)
     {
         if (frame < at - 16 || previous >= at) return;
-        Vector3 p = Sample(part, along, lane);
-        if (frame < at) return;
-        points[TrailCount + nextBurst] = new Vector4(p.x, .14f, p.z, 1);
-        nextBurst = (nextBurst + 1) % Bursts;
+        var p = part.TransformPoint(Vector3.up * along);
+        strokes.Sample(p, lane);
+        if (frame >= at) strokes.Burst(p);
     }
 
     public void Clear()
     {
         foreach (var print in prints) print.enabled = false;
-        strokes.enabled = false;
+        strokes.Clear();
         System.Array.Clear(life, 0, life.Length);
-        System.Array.Clear(points, 0, points.Length);
-        frame = shutter = sampleTime = 0;
-        nextPrint = nextBurst = 0;
+        frame = shutter = 0;
+        nextPrint = 0;
     }
 
     public void Dispose()
     {
         if (root) Object.Destroy(root.gameObject);
         Object.Destroy(silhouette);
-        Object.Destroy(streaks);
         Object.Destroy(ink);
+        strokes.Dispose();
+    }
+}
+
+/// <summary>보스의 움직이는 기물과 착지점에 먹선 궤적과 타격 섬광을 남긴다.</summary>
+internal sealed class AttackStrokes : System.IDisposable
+{
+    const int Lanes = 4, Samples = 12, Bursts = 4;
+    const int TrailCount = Lanes * Samples;
+    static readonly int PointsId = Shader.PropertyToID("_Points");
+    static readonly int RageId = Shader.PropertyToID("_Rage");
+    readonly Mesh streaks;
+    readonly Material light;
+    readonly MeshRenderer strokes;
+    readonly Vector4[] points = new Vector4[TrailCount + Bursts]; // 월드 위치와 남은 수명
+    float sampleTime;
+    int nextBurst;
+
+    public AttackStrokes(Transform root)
+    {
+        // 앞쪽 사각형은 연속한 두 궤적 표본을 연결하고 마지막 네 개는 타격 섬광을 그린다.
+        const int count = Lanes * (Samples - 1) + Bursts;
+        var vertices = new Vector3[count * 4];
+        var indices = new int[count * 6];
+        for (int i = 0; i < count; i++)
+        {
+            int v = i * 4, t = i * 6;
+            vertices[v] = new(-1, 0, i);
+            vertices[v + 1] = new(-1, 1, i);
+            vertices[v + 2] = new(1, 1, i);
+            vertices[v + 3] = new(1, 0, i);
+            indices[t] = indices[t + 3] = v;
+            indices[t + 1] = v + 1;
+            indices[t + 2] = indices[t + 4] = v + 2;
+            indices[t + 5] = v + 3;
+        }
+        streaks = new Mesh { name = "Impact strokes", vertices = vertices, triangles = indices };
+        light = new Material(Resources.Load<Shader>("AttackEchoStroke"));
+        strokes = AttackEcho.Layer(root, streaks, light);
+    }
+
+    public void Advance(float dt)
+    {
+        // 높은 주사율에서도 궤적 길이가 짧아지지 않게 표본 저장 간격만 제한한다.
+        sampleTime += dt;
+        for (int i = 0; i < points.Length; i++)
+            points[i].w = Mathf.Max(0, points[i].w - dt / (i < TrailCount ? .145f : .19f));
+        const float interval = 1f / 60;
+        if (sampleTime >= interval)
+        {
+            for (int i = 0; i < TrailCount; i += Samples)
+                System.Array.Copy(points, i, points, i + 1, Samples - 1);
+            sampleTime %= interval;
+        }
+    }
+
+    public void Sample(Vector3 p, int lane) => points[lane * Samples] = new Vector4(p.x, p.y, p.z, 1);
+
+    public void Burst(Vector3 p)
+    {
+        points[TrailCount + nextBurst] = new Vector4(p.x, .14f, p.z, 1);
+        nextBurst = (nextBurst + 1) % Bursts;
+    }
+
+    public void Draw(float rage)
+    {
+        bool active = false;
+        for (int i = 0; i < points.Length; i++) active |= points[i].w > 0;
+        if (active)
+        {
+            light.SetVectorArray(PointsId, points);
+            light.SetFloat(RageId, rage);
+        }
+        if (strokes.enabled != active) strokes.enabled = active;
+    }
+
+    public void Clear()
+    {
+        strokes.enabled = false;
+        System.Array.Clear(points, 0, points.Length);
+        sampleTime = 0;
+        nextBurst = 0;
+    }
+
+    public void Dispose()
+    {
+        Object.Destroy(streaks);
         Object.Destroy(light);
     }
 }

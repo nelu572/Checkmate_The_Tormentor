@@ -27,6 +27,8 @@ public sealed class Duel : MonoBehaviour
     static readonly float[] SwingDuration = { .32f, .30f, .36f, .31f, .42f };
     static readonly Vector2[] CutDirection = { new(-1, 1), new(1, -.45f), new(0, 1), new(-.55f, -1), new(1, 1) };
     IDuelBoss boss;
+    ICrownBoss crownBoss;
+    BigRook rook;
     Tormentor giant;
     OmegaChesstron omega;
     CombatEffects effects;
@@ -61,7 +63,12 @@ public sealed class Duel : MonoBehaviour
         effects.Build();
         sound = gameObject.AddComponent<CombatAudio>();
         sound.Build();
-        if (SceneCut.Omega)
+        if (SceneCut.Rook)
+        {
+            rook = new BigRook(rig.transform, effects, sound);
+            boss = rook;
+        }
+        else if (SceneCut.Omega)
         {
             omega = new OmegaChesstron(rig.transform, effects, sound);
             boss = omega;
@@ -78,12 +85,15 @@ public sealed class Duel : MonoBehaviour
         bow = Forge.Group(view.transform, "Bow", Vector3.zero).gameObject.AddComponent<Bow>();
         bow.Build();
         ui = gameObject.AddComponent<DuelUI>();
-        cut = ui.Build(sound, boss.PawnDurability);
+        crownBoss = boss as ICrownBoss;
+        cut = ui.Build(sound, crownBoss?.PawnDurability ?? 0);
         BeginDuel();
     }
 
     void OnDestroy()
     {
+        rook?.Dispose();
+        smoke?.Dispose();
         echo?.Dispose();
         cut?.Dispose();
     }
@@ -119,13 +129,14 @@ public sealed class Duel : MonoBehaviour
         // 포효부터 시작할 때는 충격파가 닿기 전의 근거리에서 출발한다.
         position = new Vector3(0, 0, giant && SceneCut.StartInPhaseTwo ? -2 : -14);
         if (giant) giant.ResetBoss(position, SceneCut.StartInPhaseTwo);
+        rook?.ResetBoss(position, SceneCut.StartInPhaseTwo);
         smoke?.Clear();
         effects.ResetEffects();
         health = 100;
         yaw = dash = cooldown = invulnerable = step = hurt = elapsed = knockback = 0;
-        pitch = giant ? -11 : -16;
+        pitch = omega != null ? -16 : -11;
         jumpRemaining = 0;
-        bowEquipped = true;
+        bowEquipped = rook == null;
         ResetWeapon();
         if (SceneCut.StartInPhaseTwo)
         {
@@ -143,6 +154,7 @@ public sealed class Duel : MonoBehaviour
                 rig.Sample(TormentorRig.Motion.Walk, 37, true);
                 shots.Opening(0);
             }
+            else if (rook != null) shots.Rook(0, false, position, 0, bowEquipped);
             else shots.OmegaOpening(0, omega.CrownPoint);
             sound.Play("windup");
         }
@@ -178,10 +190,17 @@ public sealed class Duel : MonoBehaviour
             omega.AdvancePhase(0, false);
             shots.OmegaSplit(omega, position, bowEquipped);
         }
+        else PoseRoar();
+    }
+
+    void PoseRoar()
+    {
+        if (rook != null) shots.Rook(rook.RoarProgress, true, rook.PhasePlayer, rook.Tremor, bowEquipped);
         else shots.Roar(giant, bowEquipped);
     }
 
-    float PhaseProgress => giant ? giant.RoarProgress : omega.PhaseTime / OmegaChesstron.PhaseDuration;
+    float PhaseProgress => omega != null ? omega.PhaseTime / OmegaChesstron.PhaseDuration
+        : rook?.RoarProgress ?? giant.RoarProgress;
 
     /// <summary>등장과 페이즈 전환을 재생하며 건너뛰어도 같은 전투 상태로 복귀한다.</summary>
     void Cinematic(float dt, bool skip)
@@ -204,13 +223,14 @@ public sealed class Duel : MonoBehaviour
             }
             else
             {
-                if (skip) giant.FinishRoar();
-                else boss.Tick(dt, position, false);
-                position = giant.PhasePlayer;
-                smoke.Tick(dt, giant.Transitioning ? SmoothStep(0, 1, InverseLerp(.33f, .46f, giant.RoarProgress)) : 1);
-                if (giant.Transitioning)
+                if (!skip) boss.Tick(dt, position, false);
+                else if (rook != null) rook.FinishRoar();
+                else giant.FinishRoar();
+                position = rook?.PhasePlayer ?? giant.PhasePlayer;
+                smoke?.Tick(dt, boss.Transitioning ? SmoothStep(0, 1, InverseLerp(.33f, .46f, PhaseProgress)) : 1);
+                if (boss.Transitioning)
                 {
-                    shots.Roar(giant, bowEquipped);
+                    PoseRoar();
                     ui.Cinematic(PhaseProgress, true);
                     return;
                 }
@@ -222,18 +242,22 @@ public sealed class Duel : MonoBehaviour
             cooldown = 0;
             shots.Grade();
         }
-        else if (omega != null)
+        else if (!giant)
         {
             elapsed += dt;
             float t = elapsed / IntroDuration;
             if (!skip && t < 1)
             {
-                omega.Intro(elapsed);
-                shots.OmegaOpening(t, omega.CrownPoint);
+                if (rook != null) shots.Rook(t, false, position, 0, bowEquipped);
+                else
+                {
+                    omega.Intro(elapsed);
+                    shots.OmegaOpening(t, omega.CrownPoint);
+                }
                 ui.Cinematic(t, false);
                 return;
             }
-            omega.Intro(0);
+            omega?.Intro(0);
         }
         else
         {
@@ -271,7 +295,7 @@ public sealed class Duel : MonoBehaviour
         ResetWeapon();
         jumpRemaining = position.y = dash = invulnerable = knockback = hurt = 0;
         effects.ResetEffects();
-        if (giant) SceneCut.UnlockPhaseTwo();
+        SceneCut.UnlockPhaseTwo();
         ShowPhase();
     }
 
@@ -373,7 +397,7 @@ public sealed class Duel : MonoBehaviour
         Move(dt, input, keys.leftShiftKey.wasPressedThisFrame, keys.spaceKey.wasPressedThisFrame);
         int damage = boss.Tick(dt, position, invulnerable > 0);
         effects.Tick(dt);
-        if (giant ? giant.Transitioning : omega.Transitioning)
+        if (boss.Transitioning)
         {
             EnterPhase();
             return;
@@ -457,12 +481,12 @@ public sealed class Duel : MonoBehaviour
     void FrameResult(float dt)
     {
         bool won = health > 0;
-        Vector3 origin = omega != null ? omega.Center : won ? rig.LandingCenter : rig.transform.position;
+        Vector3 origin = omega != null ? omega.Center : won ? rook?.LandingCenter ?? rig.LandingCenter : rig.transform.position;
         Vector3 focus = origin + rig.transform.rotation * (won ? new Vector3(0, .8f, 1.8f) : new Vector3(0, 6, 0));
         Vector3 end = origin + rig.transform.rotation * (won ? new Vector3(-6, 8.8f, 14) : new Vector3(0, 2, 18));
         float blend = 1 - Exp(-4.5f * dt);
         view.transform.position = Vector3.Lerp(view.transform.position, end, blend);
-        var angle = Quaternion.Euler(0, giant ? -18 : 0, 0) * Quaternion.LookRotation(focus - end);
+        var angle = Quaternion.Euler(0, omega != null ? 0 : -18, 0) * Quaternion.LookRotation(focus - end);
         view.transform.rotation = Quaternion.Slerp(view.transform.rotation, angle, blend);
         view.fieldOfView = Lerp(view.fieldOfView, 55, blend);
     }
@@ -522,12 +546,14 @@ public sealed class Duel : MonoBehaviour
         if (last < contact && swing >= contact)
         {
             Vector3 forward = Quaternion.Euler(pitch, yaw, 0) * Vector3.forward;
+            bool down = rook != null && rook.Fallen;
             if (boss.Strike(position + Vector3.up * 1.72f, forward, cutIndex == sword.CutCount - 1, out bool heavy))
             {
                 swing = contact;
                 hit = 1;
-                impact = heavy ? 1 : .46f;
-                stop = heavy ? .048f : .014f;
+                impact = down ? (heavy ? 1.15f : .83f) : (heavy ? 1 : .46f);
+                float pause = down ? (heavy ? .068f : .04f) : (heavy ? .048f : .014f);
+                stop = Max(stop, pause);
             }
         }
         if (swing >= 1) swing = -1;
@@ -535,7 +561,7 @@ public sealed class Duel : MonoBehaviour
 
     void Present(float moving, Vector2 look)
     {
-        if (giant) rig.LightCrown(bowEquipped && boss.CrownOpen);
+        if (giant) rig.LightCrown(bowEquipped && giant.CrownOpen);
         float rush = Sin(PI * dash / DashDuration);
         float kick = hit * impact;
         float shake = omega != null ? Lerp(1, .28f, AimWeight) : 1;
@@ -554,7 +580,9 @@ public sealed class Duel : MonoBehaviour
         if (bow.gameObject.activeSelf)
             bow.Pose(pull, release, draw * draw, step, moving, look);
         else sword.Pose(swing, cutIndex, step, moving, look, rush, draw * draw);
-        ui.UpdateCombat(health, boss, 1 - cooldown / DashDelay, hurt, hit, bowEquipped, view);
+        float dashReady = 1 - cooldown / DashDelay;
+        if (rook != null) ui.UpdateRook(health, rook, dashReady, hurt, hit, bowEquipped, view);
+        else ui.UpdateCombat(health, crownBoss, dashReady, hurt, hit, bowEquipped, view);
     }
 
     void OnApplicationFocus(bool focused)

@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 
-/// <summary>거신병의 공격 범위와 화살, 검격, 나무 파편을 표시한다.</summary>
+/// <summary>보스의 공격 범위와 화살, 검격, 나무 파편을 표시한다.</summary>
 public sealed class CombatEffects : MonoBehaviour
 {
     struct Flight
@@ -22,7 +22,7 @@ public sealed class CombatEffects : MonoBehaviour
         public bool chip;
     }
 
-    enum Shape { Circle, Lane, Ring, Wave, Glint, Pulse, Surge, Trajectory }
+    enum Shape { Circle, Lane, Ring, Wave, Glint, Pulse, Surge, LockedLane, Sight, Pincer, DangerCircle, RollPath, Trajectory }
 
     Flight shot; // 다음 화살을 메기 전에 직전 화살이 도착한다.
     readonly Fragment[] fragments = new Fragment[48];
@@ -101,6 +101,16 @@ public sealed class CombatEffects : MonoBehaviour
         shot.body.gameObject.SetActive(true);
     }
 
+    // 발사 시 비어 있던 경로로 룩이 들어올 때 실제 화살 끝이 이동하는 구간이다.
+    public (Vector3 start, Vector3 end) ArrowStep(float dt) =>
+        (shot.body.position, Vector3.Lerp(shot.start, shot.end, (shot.elapsed + dt) / shot.duration));
+
+    public void StopArrow()
+    {
+        shot.duration = 0;
+        shot.body.gameObject.SetActive(false);
+    }
+
     public void ClearWarnings()
     {
         for (int i = 0; i < zoneCount; i++)
@@ -118,22 +128,34 @@ public sealed class CombatEffects : MonoBehaviour
     public void Circle(Vector3 center, float radius, float progress, bool tracking = false) =>
         Show(Shape.Circle, center, Quaternion.identity, radius, progress, tracking: tracking);
 
-    public void Lane(Vector3 start, Vector3 end, float halfWidth, float progress, bool tracking = false)
+    public void DangerCircle(Vector3 center, float radius, float progress) =>
+        Show(Shape.DangerCircle, center, Quaternion.identity, radius, progress);
+
+    public void Lane(Vector3 start, Vector3 end, float halfWidth, float progress, bool tracking = false) =>
+        ShowLane(Shape.Lane, start, end, halfWidth, progress, tracking);
+
+    public void RollPath(Vector3 start, Vector3 end, float halfWidth, float strength) =>
+        ShowLane(Shape.RollPath, start, end, halfWidth, strength);
+
+    public void CannonLane(Vector3 start, Vector3 end, float halfWidth, float progress, bool locked) =>
+        ShowLane(locked ? Shape.LockedLane : Shape.Sight, start, end, halfWidth, progress);
+
+    public void Pincer(Vector3 center, Quaternion rotation, float halfWidth, float halfDepth, float progress) =>
+        Show(Shape.Pincer, center, rotation, halfWidth, progress, halfDepth);
+
+    void ShowLane(Shape shape, Vector3 start, Vector3 end, float halfWidth, float progress, bool tracking = false)
     {
         Vector3 travel = end - start;
         travel.y = 0;
         var rotation = travel == Vector3.zero ? Quaternion.identity : Quaternion.LookRotation(travel);
-        Show(Shape.Lane, (start + end) * .5f, rotation, halfWidth, progress, travel.magnitude * .5f, tracking);
+        Show(shape, (start + end) * .5f, rotation, halfWidth, progress, travel.magnitude * .5f, tracking);
     }
 
     /// <summary>가슴 높이를 기준으로 한 탄도의 단면을 탄 한 발당 바닥 표시 하나로 그린다.</summary>
     public void Trajectory(Vector3 start, Vector3 end, float radius, float curve, float step, bool locked)
     {
-        Vector3 travel = end - start;
-        travel.y = 0;
-        var rotation = travel == Vector3.zero ? Quaternion.identity : Quaternion.LookRotation(travel);
         warning.SetVector("_Path", new Vector4(start.y, end.y, curve, step));
-        Show(Shape.Trajectory, (start + end) * .5f, rotation, radius, .58f, travel.magnitude * .5f, !locked);
+        ShowLane(Shape.Trajectory, start, end, radius, .58f, !locked);
     }
 
     public void Ring(Vector3 center, float radius, float halfWidth, float progress) =>
@@ -155,7 +177,12 @@ public sealed class CombatEffects : MonoBehaviour
         if (zoneCount == zones.Count) zones.Add(Instantiate(zones[0], transform));
         var zone = zones[zoneCount++];
         float x = radius + .65f + (shape == Shape.Ring ? extra : 0);
-        float z = x + (shape is Shape.Lane or Shape.Trajectory ? extra : 0);
+        float z = shape switch
+        {
+            Shape.Pincer => extra + .65f,
+            Shape.Lane or Shape.LockedLane or Shape.Sight or Shape.RollPath or Shape.Trajectory => x + extra,
+            _ => x
+        };
         center.y = .032f;
         zone.transform.SetPositionAndRotation(center, rotation);
         zone.transform.localScale = new Vector3(x, 1, z);
@@ -290,8 +317,7 @@ public sealed class CombatEffects : MonoBehaviour
     public void ResetEffects()
     {
         ClearWarnings();
-        shot.duration = 0;
-        shot.body.gameObject.SetActive(false);
+        StopArrow();
         for (int i = 0; i < fragments.Length; i++)
         {
             fragments[i].remaining = 0;

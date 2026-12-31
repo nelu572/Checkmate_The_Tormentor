@@ -39,7 +39,18 @@ public sealed class ChessPoster : System.IDisposable
         GameObject subject;
         Vector3 eye, target;
         float roll;
-        if (results && victory)
+        if (results && SceneCut.Rook)
+        {
+            subject = new GameObject("Big Rook");
+            var rook = ChessWood.Make(subject.transform, "rook", 12, relief);
+            rook.localRotation = victory ? Quaternion.Euler(-20, 12, -64) : Quaternion.Euler(0, 25, -6);
+            rook.localPosition = -(rook.localRotation * Vector3.up * 6);
+            eye = victory ? new Vector3(2, 2, 18) : new Vector3(-3, -3, 17);
+            target = Vector3.zero;
+            roll = victory ? 7 : 10;
+            lens.fieldOfView = 49;
+        }
+        else if (results && victory)
         {
             subject = new GameObject("Fallen king");
             var king = ChessWood.Make(subject.transform, "king", 13, relief);
