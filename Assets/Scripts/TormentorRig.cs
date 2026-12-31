@@ -210,7 +210,7 @@ public sealed class TormentorRig : MonoBehaviour
 
         if (blending)
         {
-            float weight = SmoothStep(0, 1, (frame - blendStart) / 9);
+            float weight = SmoothStep(0, 1, (frame - blendStart) / (motion == Motion.PhaseRoar ? 26 : 9));
             blending = weight < 1;
             for (int i = 1; i < bones.Length; i++)
             {

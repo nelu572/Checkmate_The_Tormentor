@@ -64,7 +64,7 @@ public sealed class Tormentor : MonoBehaviour, ICrownBoss
     Vector3 arrowPoint, dropShift;
     int arrowTarget = -1;
     float arrowTime, arrowDamage, holdFrames;
-    Quaternion fallFacing;
+    Quaternion fallFacing, roarFrom, roarFacing;
 
     public float Health => (float)health / MaxHealth;
     public Motion Action => motion;
@@ -107,7 +107,7 @@ public sealed class Tormentor : MonoBehaviour, ICrownBoss
     }
     public float Tremor { get; private set; }
     public bool Enraged { get; private set; }
-    public bool Transitioning => motion == PhaseRoar;
+    public bool Transitioning => motion == PhaseRoar || !Enraged && PhaseOver;
     public float RoarProgress => frame / rig.Frames(PhaseRoar);
     public float PushProgress => Transitioning ? InverseLerp(ShockContact, 118, frame) : 1;
     public Vector3 PhasePlayer => Vector3.Lerp(pushFrom, pushTo, PushProgress * (2 - PushProgress));
@@ -433,7 +433,7 @@ public sealed class Tormentor : MonoBehaviour, ICrownBoss
     }
 
     /// <summary>판 끝에서 플레이어가 밀릴 공간이 부족하면 일어나는 거신병이 그만큼 물러난다.</summary>
-    void BeginRoar(Vector3 player)
+    public void BeginRoar(Vector3 player)
     {
         Enraged = true;
         previousAttack = Idle;
@@ -442,9 +442,10 @@ public sealed class Tormentor : MonoBehaviour, ICrownBoss
 
         start = transform.position;
         Vector3 offset = player - start;
-        if (offset.sqrMagnitude > .001f) transform.forward = offset;
+        roarFrom = transform.rotation;
+        roarFacing = offset.sqrMagnitude > .001f ? Quaternion.LookRotation(offset) : roarFrom;
         pushFrom = player;
-        Vector3 landing = player + transform.forward * Max(0, 19.5f - offset.magnitude);
+        Vector3 landing = player + roarFacing * Vector3.forward * Max(0, 19.5f - offset.magnitude);
         pushTo = Court.ClampPlayer(landing);
         end = InsideBoard(start + (pushTo - landing));
         Begin(PhaseRoar);
@@ -452,7 +453,7 @@ public sealed class Tormentor : MonoBehaviour, ICrownBoss
 
     public void FinishRoar()
     {
-        transform.position = end;
+        transform.SetPositionAndRotation(end, roarFacing);
         Tremor = 0;
         lastPlayer = pushTo;
         playerVelocity = Vector3.zero;
@@ -475,8 +476,7 @@ public sealed class Tormentor : MonoBehaviour, ICrownBoss
         ArmCue = default;
         effects.ClearWarnings();
         TickArrows(dt, player);
-        if (health == 0) return 0;
-        if (PhaseOver) BeginRoar(player);
+        if (PhaseOver) return 0;
 
         int damage = 0;
         if (motion is Idle or Walk or RageIdle) Chase(dt, player);
@@ -784,6 +784,7 @@ public sealed class Tormentor : MonoBehaviour, ICrownBoss
                 return Charge(player, distance, evading);
             case PhaseRoar:
                 Advance(6, 48);
+                transform.rotation = Quaternion.Slerp(roarFrom, roarFacing, SmoothStep(0, 1, frame / 42));
                 if (Crossed(56))
                 {
                     waveCenter = Ground(rig.RightHand.TransformPoint(Vector3.up * 3.45f));

@@ -105,6 +105,7 @@ internal sealed partial class OmegaChesstron : ICrownBoss
     Vector3 player, velocity, arrowLocal, arrowDirection;
     Transform arrowBone;
     float hp = MaxHealth, rest = 1.05f, stagger, shake;
+    Pose splitFrom, splitTo;
     float arrowTime, arrowPower, downHP, exposure, exposureDuration = Exposure;
     float wake;
     bool closeWake, pulseSpent;
@@ -504,7 +505,7 @@ internal sealed partial class OmegaChesstron : ICrownBoss
         hp = Max(MaxHealth / 2, Max(limit, hp - amount));
         if (hp <= MaxHealth / 2)
         {
-            BeginPhase();
+            Transitioning = true;
             return;
         }
         if (hp <= limit) StartWake();
@@ -517,9 +518,12 @@ internal sealed partial class OmegaChesstron : ICrownBoss
         BeginPhase();
     }
 
-    /// <summary>반피에 공격과 그로기를 끊고 분리 연출의 시작 위치를 맞춘다.</summary>
-    void BeginPhase()
+    /// <summary>마지막 피격 자세를 보존하고 분리 연출에 필요한 간격을 계산한다.</summary>
+    public void BeginPhase()
     {
+        bool fromHit = Transitioning;
+        splitFrom = new Pose(anchor.position, anchor.rotation);
+        if (fromHit) body.rig.CapturePose();
         Enraged = Transitioning = true;
         knightHP = KnightMax;
         drillHP = DrillMax;
@@ -536,6 +540,9 @@ internal sealed partial class OmegaChesstron : ICrownBoss
         player = Court.ClampPlayer(landing);
         anchor.position = Bound(anchor.position + player - landing, 12);
         Face(anchor, player, 180);
+        splitTo = new Pose(anchor.position, anchor.rotation);
+        if (fromHit) anchor.SetPositionAndRotation(splitFrom.position, splitFrom.rotation);
+        else splitFrom = splitTo;
         body.Play("Idle");
         sound.Play("windup");
     }

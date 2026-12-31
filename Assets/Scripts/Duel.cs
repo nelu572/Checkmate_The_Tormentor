@@ -6,7 +6,7 @@ using static UnityEngine.Mathf;
 /// <summary>한 판의 진행 상태와 1인칭 플레이어 조작을 관리한다.</summary>
 public sealed class Duel : MonoBehaviour
 {
-    public enum State { Intro, Fighting, Phase, Paused, Ending }
+    public enum State { Intro, Fighting, PhaseHit, Phase, Paused, Ending }
     public State Current { get; private set; }
 
     [SerializeField] Camera view;
@@ -16,6 +16,7 @@ public sealed class Duel : MonoBehaviour
     [SerializeField] Shader sky;
 
     const float IntroDuration = 4.1f;
+    const float PhaseHitDuration = .30f;
     public const float MoveSpeed = 9.3f;
     const float DashDelay = 1.08f;
     const float DashDuration = .18f;
@@ -54,7 +55,6 @@ public sealed class Duel : MonoBehaviour
 
     void Awake()
     {
-        Application.targetFrameRate = 120;
         court.Build(sky);
         boundary = court.BuildBoundary();
         shots = new DuelCamera(view, rig, gameObject.AddComponent<Volume>(), DuelImpulse.Create());
@@ -87,7 +87,30 @@ public sealed class Duel : MonoBehaviour
         ui = gameObject.AddComponent<DuelUI>();
         crownBoss = boss as ICrownBoss;
         cut = ui.Build(sound, crownBoss?.PawnDurability ?? 0);
+        if (Application.platform == RuntimePlatform.WebGLPlayer) WarmCombatShaders();
         BeginDuel();
+    }
+
+    /// <summary>첫 공격 중 브라우저가 셰이더 링크를 기다리지 않도록 전환 화면 뒤에서 준비한다.</summary>
+    void WarmCombatShaders()
+    {
+        var shaders = new ShaderVariantCollection();
+        void Add(string name) => shaders.Add(new ShaderVariantCollection.ShaderVariant(
+            Resources.Load<Shader>(name), PassType.Normal));
+
+        Add("CombatWarning");
+        Add("CourtBoundary");
+        Add("BladeSteel");
+        if (giant)
+        {
+            Add("AttackEcho");
+            Add("RageSmoke");
+        }
+        if (giant || rook != null) Add("AttackEchoStroke");
+        if (omega != null) Add("OmegaBlast");
+
+        shaders.WarmUp();
+        Destroy(shaders);
     }
 
     void OnDestroy()
@@ -109,8 +132,8 @@ public sealed class Duel : MonoBehaviour
         Current = state;
         if (giant && (state is State.Ending or State.Phase)) rig.LightCrown(false);
         if (state == State.Ending) omega?.EndCombat();
-        bool playing = state is State.Fighting or State.Intro or State.Phase;
-        bool firstPerson = state == State.Fighting || state == State.Paused && pausedFrom == State.Fighting;
+        bool playing = state is not (State.Paused or State.Ending);
+        bool firstPerson = (state == State.Paused ? pausedFrom : state) is State.Fighting or State.PhaseHit;
         boundary.SetActive(firstPerson);
         ShowWeapon(firstPerson);
         ui.Show(state);
@@ -180,10 +203,11 @@ public sealed class Duel : MonoBehaviour
         Present(0, Vector2.zero);
     }
 
-    void ShowPhase()
+    void ShowPhase(bool fromHit = false)
     {
         Change(State.Phase);
         shots.Grade();
+        if (fromHit) shots.BeginPullback();
         if (omega != null)
         {
             position = omega.PhasePlayer;
@@ -205,7 +229,6 @@ public sealed class Duel : MonoBehaviour
     /// <summary>등장과 페이즈 전환을 재생하며 건너뛰어도 같은 전투 상태로 복귀한다.</summary>
     void Cinematic(float dt, bool skip)
     {
-        if (skip) sound.Stop();
         effects.Tick(dt);
         if (Current == State.Phase)
         {
@@ -285,18 +308,51 @@ public sealed class Duel : MonoBehaviour
             }
             rig.Sample(TormentorRig.Motion.Idle, 0, true);
         }
+        if (skip) sound.Stop();
         effects.ResetEffects();
         EnterFight();
     }
 
-    void EnterPhase()
+    /// <summary>마지막 타격과 파편을 1인칭으로 보여 주는 동안 후속 공격과 피격을 막는다.</summary>
+    void PhaseHit()
     {
         echo?.Clear();
+        effects.ClearWarnings();
+        effects.StopArrow();
+        elapsed = 0;
+        hit = 1;
+        impact = 1.25f;
+        sound.Play("slam", .38f);
+        Present(0, Vector2.zero);
+        Change(State.PhaseHit);
+        SceneCut.UnlockPhaseTwo();
+    }
+
+    void FinishHit(float dt, bool skip)
+    {
+        elapsed += dt;
+        if (!skip && elapsed < PhaseHitDuration)
+        {
+            // 판정을 다시 실행하지 않고 검의 후속 동작과 파편만 천천히 진행한다.
+            float t = InverseLerp(.065f, PhaseHitDuration, elapsed);
+            float slow = dt * Lerp(.06f, .75f, t);
+            hit = 1 - SmoothStep(0, 1, t);
+            draw = SmoothStep(0, 1, t);
+            aim = MoveTowards(aim, 0, dt * 5);
+            dash = Max(0, dash - dt);
+            if (swing >= 0) swing = Min(1, swing + slow / SwingDuration[cutIndex]);
+            release = MoveTowards(release, 0, slow / NockTime);
+            effects.Tick(slow);
+            PosePlayer(0, Vector2.zero);
+            return;
+        }
+
         ResetWeapon();
         jumpRemaining = position.y = dash = invulnerable = knockback = hurt = 0;
-        effects.ResetEffects();
-        SceneCut.UnlockPhaseTwo();
-        ShowPhase();
+        if (giant) giant.BeginRoar(position);
+        omega?.BeginPhase();
+        ShowPhase(!skip);
+        if (skip) Cinematic(0, true);
     }
 
     void Update()
@@ -337,9 +393,11 @@ public sealed class Duel : MonoBehaviour
             Change(State.Paused);
             return;
         }
-        if (Current is State.Intro or State.Phase)
+        if (Current is State.Intro or State.PhaseHit or State.Phase)
         {
-            Cinematic(dt, keys != null && keys.fKey.wasPressedThisFrame);
+            bool skip = keys != null && keys.fKey.wasPressedThisFrame;
+            if (Current == State.PhaseHit) FinishHit(dt, skip);
+            else Cinematic(dt, skip);
             return;
         }
         if (keys == null || mouse == null) return;
@@ -399,7 +457,7 @@ public sealed class Duel : MonoBehaviour
         effects.Tick(dt);
         if (boss.Transitioning)
         {
-            EnterPhase();
+            PhaseHit();
             return;
         }
 
@@ -413,9 +471,9 @@ public sealed class Duel : MonoBehaviour
             if (!bowEquipped)
             {
                 Slash(dt);
-                if (omega != null && omega.Transitioning)
+                if (boss.Transitioning)
                 {
-                    EnterPhase();
+                    PhaseHit();
                     return;
                 }
             }
@@ -559,7 +617,7 @@ public sealed class Duel : MonoBehaviour
         if (swing >= 1) swing = -1;
     }
 
-    void Present(float moving, Vector2 look)
+    void PosePlayer(float moving, Vector2 look)
     {
         if (giant) rig.LightCrown(bowEquipped && giant.CrownOpen);
         float rush = Sin(PI * dash / DashDuration);
@@ -580,6 +638,11 @@ public sealed class Duel : MonoBehaviour
         if (bow.gameObject.activeSelf)
             bow.Pose(pull, release, draw * draw, step, moving, look);
         else sword.Pose(swing, cutIndex, step, moving, look, rush, draw * draw);
+    }
+
+    void Present(float moving, Vector2 look)
+    {
+        PosePlayer(moving, look);
         float dashReady = 1 - cooldown / DashDelay;
         if (rook != null) ui.UpdateRook(health, rook, dashReady, hurt, hit, bowEquipped, view);
         else ui.UpdateCombat(health, crownBoss, dashReady, hurt, hit, bowEquipped, view);
@@ -587,6 +650,6 @@ public sealed class Duel : MonoBehaviour
 
     void OnApplicationFocus(bool focused)
     {
-        if (!focused && cut != null && !cut.Leaving && Current is State.Fighting or State.Intro or State.Phase) Change(State.Paused);
+        if (!focused && cut != null && !cut.Leaving && Current is State.Fighting or State.Intro or State.PhaseHit or State.Phase) Change(State.Paused);
     }
 }

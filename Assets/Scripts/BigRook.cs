@@ -60,6 +60,7 @@ public sealed class BigRook : IDuelBoss, System.IDisposable
     public float WaistIntegrity => (WaistHits - waistDamage) / WaistHits;
     public float WaistFlash { get; private set; }
     Vector3 origin, player, push, phaseStart, phaseEnd;
+    Quaternion unfoldFrom, unfoldFacing;
     float turnStart;
     Transform arrowAnchor;
     Vector3 arrowPoint, cannonStart, cannonEnd, pincerCenter;
@@ -75,20 +76,20 @@ public sealed class BigRook : IDuelBoss, System.IDisposable
     public Vector3 LegBreakPoint(int i) => rig.BreakPoint(i);
     public Vector3 LegPoint(int i) => Vector3.Lerp(Point(Detached ? Legs[i] : Feet[i]), Point(Detached ? Ankles[i] : Joints[i]), .56f);
 
-    public bool Fallen => posture == Posture.Down && !Turning && health > 0;
+    public bool Fallen => posture == Posture.Down && !Transitioning && health > 0;
     public float LandingWarning { get; private set; }
     public float Opening => Fallen ? Clamp01(1 - postureTime / downTime) : 0;
     public Vector3 LandingCenter => Ground((Heel + Head) * .5f);
     public float Tremor { get; private set; }
     public float BowImpact { get; private set; }
     public bool Enraged { get; private set; }
-    public bool Transitioning => motion == RearUp;
-    public float RoarProgress => frame / rig.Frames(RearUp);
-    public Vector3 PhasePlayer => Vector3.Lerp(phaseStart, phaseEnd, Transitioning ? SmoothStep(0, 1, RoarProgress) : 1);
+    public bool Transitioning => !Enraged && health <= MaxHealth / 2;
+    public float RoarProgress => motion == RearUp ? frame / rig.Frames(RearUp) : 0;
+    public Vector3 PhasePlayer => motion == Fracture ? player :
+        Vector3.Lerp(phaseStart, phaseEnd, Transitioning ? SmoothStep(0, 1, RoarProgress) : 1);
     public Vector3 SweepDirection => push;
     bool Detached => motion is >= Rollers and <= Brake;
     bool Broken => Enraged ? balance.Tipping : waistDamage >= WaistHits;
-    bool Turning => !Enraged && health <= MaxHealth / 2;
     bool Resting => motion is Idle or SpiderIdle;
 
     public BigRook(Transform root, CombatEffects effects, CombatAudio sound)
@@ -191,9 +192,10 @@ public sealed class BigRook : IDuelBoss, System.IDisposable
     void Unfold()
     {
         var offset = Ground(player - root.position);
-        if (offset.sqrMagnitude > .01f) root.rotation = Quaternion.LookRotation(offset);
+        unfoldFrom = root.rotation;
+        unfoldFacing = offset.sqrMagnitude > .01f ? Quaternion.LookRotation(offset) : unfoldFrom;
         phaseStart = Ground(player);
-        phaseEnd = Court.ClampPlayer(phaseStart + root.forward * Max(0, 13 - offset.magnitude));
+        phaseEnd = Court.ClampPlayer(phaseStart + unfoldFacing * Vector3.forward * Max(0, 13 - offset.magnitude));
         arrowTime = 0;
         previousAttack = Idle;
         walked = false;
@@ -204,6 +206,14 @@ public sealed class BigRook : IDuelBoss, System.IDisposable
 
     public void FinishRoar()
     {
+        // 허리가 펴지기 전에 건너뛰어도 기상 마지막 자세에서 전투 간격을 계산한다.
+        if (motion == Fracture)
+        {
+            posture = Posture.Rising;
+            frame = 565;
+            Collapse(0, true);
+        }
+        root.rotation = unfoldFacing;
         Enraged = true;
         Begin(SpiderIdle);
         balance.Reset();
@@ -549,7 +559,11 @@ public sealed class BigRook : IDuelBoss, System.IDisposable
         LandingWarning = BowImpact = 0;
         Tremor = MoveTowards(Tremor, 0, dt * 4);
         effects.ClearWarnings();
-        if (arrowTime > 0) AdvanceArrow(dt);
+        if (arrowTime > 0)
+        {
+            AdvanceArrow(dt);
+            if (Transitioning) return 0;
+        }
         if (health <= 0) return 0;
         if (posture == Posture.Standing && Broken && recall == 0) Interrupt();
         if (motion == Fracture)
@@ -609,6 +623,7 @@ public sealed class BigRook : IDuelBoss, System.IDisposable
                 rig.Sample(motion, sample);
                 if (Transitioning)
                 {
+                    root.rotation = Quaternion.Slerp(unfoldFrom, unfoldFacing, SmoothStep(0, 1, frame / 48));
                     if (Cross(147)) Impact(Ground(Point("Foot.FR")), "land");
                     if (Cross(209)) sound.Play("roar");
                     if (Cross(293)) Impact(Ground(Point("Foot.FL")), "slam");
@@ -1632,7 +1647,7 @@ public sealed class BigRook : IDuelBoss, System.IDisposable
         {
             postureTime += dt;
             frame = Min(frame, 506);
-            if (Turning || postureTime >= downTime)
+            if (Transitioning || postureTime >= downTime)
             {
                 posture = Posture.Rising;
                 frame = 507;
@@ -1654,7 +1669,7 @@ public sealed class BigRook : IDuelBoss, System.IDisposable
                 posture = Posture.Standing;
                 waistDamage = 0;
                 WaistFlash = .5f;
-                if (Turning) Unfold();
+                if (Transitioning) Unfold();
                 else
                 {
                     Begin(Idle);
@@ -1947,7 +1962,7 @@ public sealed class BigRook : IDuelBoss, System.IDisposable
     public bool Strike(Vector3 eye, Vector3 forward, bool finisher, out bool heavy)
     {
         heavy = false;
-        if (Turning || health == 0 || !Target(eye, forward, true, out var point, out var part)) return false;
+        if (Transitioning || health == 0 || !Target(eye, forward, true, out var point, out var part)) return false;
         if (ShowWaist || ShowLegs)
         {
             if (!Stagger(part, finisher ? 1.5f : 1, point)) return false;
@@ -2003,10 +2018,10 @@ public sealed class BigRook : IDuelBoss, System.IDisposable
 
     public void Shoot(Vector3 eye, Vector3 direction, Vector3 tip, float pull)
     {
-        if (Turning || health == 0) return;
+        if (Transitioning || health == 0) return;
         arrowAnchor = null;
         bool hit;
-        if (!Enraged && !Transitioning)
+        if (!Enraged)
         {
             // 판의 반대쪽 모서리까지 검사하되 바닥을 지나간 화살은 맞지 않는다.
             float reach = direction.y < 0 ? Min(72, -eye.y / direction.y) : 72;

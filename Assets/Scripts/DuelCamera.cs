@@ -14,6 +14,8 @@ public sealed class DuelCamera
     readonly ChromaticAberration fringe;
     readonly DuelImpulse ink;
     Vector2 momentum; // 카메라 기준 좌우·전후 대시의 여운
+    Pose lastHit;
+    float hitFov, pullback, orbit;
 
     public DuelCamera(Camera view, TormentorRig rig, Volume volume, DuelImpulse ink = null)
     {
@@ -41,8 +43,17 @@ public sealed class DuelCamera
 
     public void Grade()
     {
+        pullback = 0;
         ClearImpulse();
         ApplyGrade(0, 0, 0);
+    }
+
+    public void BeginPullback()
+    {
+        lastHit = new Pose(view.transform.position, view.transform.rotation);
+        hitFov = view.fieldOfView;
+        orbit = 0;
+        pullback = 1;
     }
 
     /// <summary>조준 방향을 유지하며 이동 방향으로 카메라를 기울이고 대시가 끝날 때 짧게 반동을 준다.</summary>
@@ -71,10 +82,26 @@ public sealed class DuelCamera
     void Shot(Vector3 eye, Vector3 focus, float fov, float shake, float roll = 0)
     {
         ClearImpulse();
+        float blend = SmoothStep(0, 1, 1 - pullback);
+        if (pullback > 0)
+        {
+            // 몸을 관통하지 않도록 보스 둘레를 돌며 첫 컷의 거리와 높이에 맞춘다.
+            Vector3 center = rig.transform.position;
+            Vector3 from = Vector3.ProjectOnPlane(lastHit.position - center, Vector3.up);
+            Vector3 to = Vector3.ProjectOnPlane(eye - center, Vector3.up);
+            // 보스가 몸을 돌려 목표 각도가 ±180도를 지나도 같은 방향으로 이어 간다.
+            orbit += DeltaAngle(orbit, Vector3.SignedAngle(from, to, Vector3.up));
+            float radius = Lerp(from.magnitude, to.magnitude, blend);
+            center.y = Lerp(lastHit.position.y, eye.y, blend);
+            eye = center + Quaternion.AngleAxis(orbit * blend, Vector3.up) * from.normalized * radius;
+            fov = Lerp(hitFov, fov, blend);
+            pullback = MoveTowards(pullback, 0, Min(Time.unscaledDeltaTime, .06f) / .52f);
+        }
         var angle = Quaternion.LookRotation(focus - eye);
         float pulse = Time.unscaledTime;
         angle *= Quaternion.Euler(Cos(pulse * 54) * shake, 0, roll + Sin(pulse * 39) * shake);
-        view.transform.SetPositionAndRotation(eye + Vector3.up * (.07f * shake * Sin(pulse * 61)), angle);
+        if (blend < 1) angle = Quaternion.Slerp(lastHit.rotation, angle, blend);
+        view.transform.SetPositionAndRotation(eye + Vector3.up * (.07f * shake * blend * Sin(pulse * 61)), angle);
         view.fieldOfView = fov;
 
         vignette.intensity.Override(.26f);
@@ -95,6 +122,9 @@ public sealed class DuelCamera
             var from = root.TransformPoint(5.1f - 7.7f * t, Height + 2.5f - t, 18 - t * 3);
             float shock = time < Summoning.FeetLock ? 0 : .61f * Exp(-18 * (time - Summoning.FeetLock));
             Shot(from, root.TransformPoint(0, Height + 3.2f, 0), 47, shock, -3 + 4 * t);
+            // 오프닝 대기 화면에서 첫 피격·대시에 쓰는 URP 색수차 조합도 한 번 그린다.
+            if (time == 0 && Application.platform == RuntimePlatform.WebGLPlayer)
+                fringe.intensity.Override(.001f);
             return;
         }
         if (time < Wide)

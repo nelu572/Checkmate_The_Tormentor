@@ -17,9 +17,13 @@ public sealed class SceneCut : System.IDisposable
     public static bool Omega => Boss == BossKind.Omega;
     public static bool StartInPhaseTwo { get; private set; }
     public static Difficulty Level { get; private set; }
-    static string PhaseTwoKey => Rook ? "BigRook.ReachedPhaseTwo" : "Tormentor.ReachedPhaseTwo";
-    public static bool PhaseTwoUnlocked => !Omega && PlayerPrefs.GetInt(PhaseTwoKey) == 1;
-    public static bool CanStartSecondPhase => Omega ? Application.isEditor : PhaseTwoUnlocked;
+    static string PhaseTwoKey => Boss switch
+    {
+        BossKind.BigRook => "BigRook.ReachedPhaseTwo",
+        BossKind.Omega => "OmegaChesstron.ReachedPhaseTwo",
+        _ => "Tormentor.ReachedPhaseTwo"
+    };
+    public static bool CanStartSecondPhase => PlayerPrefs.GetInt(PhaseTwoKey) == 1;
 
     readonly RawImage mask;
     readonly Material print;
@@ -32,6 +36,8 @@ public sealed class SceneCut : System.IDisposable
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void Reset()
     {
+        // WebGL은 브라우저의 화면 갱신 주기에 맞춘다.
+        Application.targetFrameRate = Application.platform == RuntimePlatform.WebGLPlayer ? -1 : 120;
         Retry = false;
         Returning = false;
         Boss = BossKind.Tormentor;
@@ -53,7 +59,7 @@ public sealed class SceneCut : System.IDisposable
 
     public static void UnlockPhaseTwo()
     {
-        if (Omega || PhaseTwoUnlocked) return;
+        if (CanStartSecondPhase) return;
         PlayerPrefs.SetInt(PhaseTwoKey, 1);
         PlayerPrefs.Save();
     }

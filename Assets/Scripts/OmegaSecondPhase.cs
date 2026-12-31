@@ -267,6 +267,10 @@ internal sealed partial class OmegaChesstron
         const float Release = 2.2f, Detached = 5.93f;
         float before = PhaseTime;
         float t = PhaseTime = skip ? PhaseDuration : Min(PhaseDuration, before + dt);
+        float rise = Ease(0, .48f, t);
+        if (before < .48f)
+            anchor.SetPositionAndRotation(Vector3.Lerp(splitFrom.position, splitTo.position, rise),
+                Quaternion.Slerp(splitFrom.rotation, splitTo.rotation, rise));
         bool At(float time) => !skip && before < time && t >= time;
         float ReleaseAt(float key) => Lerp(Detached, Release, key / OmegaPair.AssemblyLength);
         shake = 0;
@@ -291,6 +295,7 @@ internal sealed partial class OmegaChesstron
                 if (At(latch)) sound.Play("latch");
             }
             Watch(body);
+            if (rise < 1 && !SceneCut.StartInPhaseTwo) body.rig.BlendPose(rise);
             if (At(.69f)) sound.Play("roar", .82f);
             if (t < Release) return;
             if (At(ReleaseAt(OmegaPair.Helm))) sound.Play("clunk");
