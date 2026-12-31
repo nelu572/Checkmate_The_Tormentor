@@ -199,9 +199,6 @@ internal sealed partial class OmegaChesstron : IDuelBoss
     Transform Gun(int i) => split ? pair.Guns[i] : body.guns[i];
     Transform Tip(int i) => split ? pair.Tips[i] : body.tips[i];
     public Vector3 PawnPoint(int i) => Vector3.Lerp(Gun(i).position, Tip(i).position, .68f);
-    public int LegGun(int side) => integrity[side] > 0 ? side : side + 2;
-    public Vector3 LegPoint(int side) => body.rig.Bone(side == 0 ? "Foot.L" : "Foot.R")
-        .TransformPoint(Vector3.up * 4.1134f) + Vector3.up * 1.5f;
     Transform Head => split ? pair.Head : body.head;
     public Vector3 CrownPoint => Head == pair.Head ? pair.Crown : Head.position + Head.up * .665f + Vector3.ProjectOnPlane(Vector3.up, Head.up).normalized * 1.46f;
     public Vector3 KingPoint => CrownPoint;
@@ -374,15 +371,9 @@ internal sealed partial class OmegaChesstron : IDuelBoss
             return;
         }
         if (Enraged || integrity[hit] <= 0 || Fallen || wake > 0) return;
-        BowImpact = DamageGun(hit, arrowPower, point) ? 1 : .42f;
-    }
-
-    /// <summary>화살이나 다리 베기가 맞은 포 한 문에 피해를 준다.</summary>
-    bool DamageGun(int hit, float power, Vector3 point)
-    {
-        bool broken = ApplyGunDamage(hit, power, point);
+        bool broken = ApplyGunDamage(hit, arrowPower, point);
         FinishGunDamage(broken);
-        return broken;
+        BowImpact = broken ? 1 : .42f;
     }
 
     /// <summary>받아친 폭탄은 남은 포마다 화살 한 발분의 피해를 준 뒤 그로기를 한 번만 판정한다.</summary>
@@ -484,7 +475,7 @@ internal sealed partial class OmegaChesstron : IDuelBoss
             DamageUnit(air, power, contact, heavy);
             return true;
         }
-        // 투척물을 검으로 받아치는 순간에는 뒤에 있는 다리까지 함께 맞지 않는다.
+        // 1페이즈에서 검은 폭탄을 받아치거나 그로기 중인 나이트를 공격할 때만 유효하다.
         if (Bomb.Active && !Bomb.Pushed)
         {
             Vector3 toBomb = Bomb.Center - eye;
@@ -495,20 +486,13 @@ internal sealed partial class OmegaChesstron : IDuelBoss
                 return true;
             }
         }
-        if (Fallen)
-        {
-            TryPart(KingPoint, 1.28f, -1);
-            if (!found) return false;
-            heavy = true;
-            DamageBody((finisher ? 39 : 25) * (1.24f - scale * .4f));
-            effects.Clash(contact);
-            sound.Play("heavy");
-            return true;
-        }
-        for (int i = 0; i < 2; i++) TryPart(LegPoint(i), 1.45f, i);
+        if (!Fallen) return false;
+        TryPart(KingPoint, 1.28f, -1);
         if (!found) return false;
-        int gun = LegGun(side);
-        heavy = DamageGun(gun, finisher ? 1 : .5f, contact) || finisher;
+        heavy = true;
+        DamageBody((finisher ? 39 : 25) * (1.24f - scale * .4f));
+        effects.Clash(contact);
+        sound.Play("heavy");
         return true;
     }
 

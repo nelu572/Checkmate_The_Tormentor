@@ -456,7 +456,6 @@ public sealed class DuelUI : MonoBehaviour
     void TrackTargets(IDuelBoss boss, Camera view, bool bow, bool exposed, OmegaChesstron pair)
     {
         Vector2 size = hud.rect.size;
-        var melee = !bow && pair == null ? boss as OmegaChesstron : null;
         for (int i = 0; i < pawns.Length; i++)
         {
             ref var mark = ref pawns[i];
@@ -470,21 +469,15 @@ public sealed class DuelUI : MonoBehaviour
             float hp = pair != null ? pair.PartIntegrity(i) : boss.Integrity(i);
             float flash = pair != null ? pair.PartFlash(i) : boss.PawnFlash(i);
             bool broken = hp <= 0;
-            // 검은 발을 통해 같은 쪽 포 한 문씩만 타격한다.
-            if (melee != null && !broken && i != melee.LegGun(i % 2))
-            {
-                mark.root.gameObject.SetActive(false);
-                mark.broken = false;
-                continue;
-            }
-            Vector3 point = pair != null ? pair.PartPoint(i) : melee != null ? melee.LegPoint(i % 2) : boss.PawnPoint(i);
+            Vector3 point = pair != null ? pair.PartPoint(i) : boss.PawnPoint(i);
             if (broken && !mark.broken) mark.brokenAt = point;
             mark.broken = broken;
             if (broken) point = mark.brokenAt + Vector3.up * (1.85f - flash);
             else if (pair == null) point += Vector3.up * (bow ? 1.84f : .8f);
             var screen = view.WorldToViewportPoint(point);
             bool visible = broken ? flash > 0 : pair != null || !exposed &&
-                (bow ? screen.z > 4 && boss is not OmegaChesstron { Braced: true } : screen.z < 6);
+                (bow ? screen.z > 4 && boss is not OmegaChesstron { Braced: true }
+                     : boss is not OmegaChesstron && screen.z < 6);
             visible &= screen.z > 0 && screen.x > .03f && screen.x < .97f && screen.y > .1f && screen.y < .82f;
             mark.root.gameObject.SetActive(visible);
             if (!visible) continue;
