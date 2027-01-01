@@ -11,6 +11,7 @@ public sealed class SceneCut : System.IDisposable
     public static (bool won, float time, int health, int enemy) Last { get; set; }
     public static bool Retry { get; private set; }
     public static bool Returning { get; private set; }
+    public static bool Training { get; private set; }
     public static BossKind Boss { get; private set; }
     public static bool StartInPhaseTwo { get; private set; }
     public static Difficulty Level { get; private set; }
@@ -32,6 +33,7 @@ public sealed class SceneCut : System.IDisposable
         Application.targetFrameRate = Application.platform == RuntimePlatform.WebGLPlayer ? -1 : 120;
         Retry = false;
         Returning = false;
+        Training = false;
         Boss = BossKind.Tormentor;
         StartInPhaseTwo = false;
         Level = Difficulty.Normal;
@@ -59,8 +61,16 @@ public sealed class SceneCut : System.IDisposable
     /// <summary>메인에서 고른 보스, 시작 페이즈와 난이도를 재도전에도 유지한다.</summary>
     public void StartGame(bool phaseTwo, Difficulty level)
     {
+        Training = false;
         StartInPhaseTwo = phaseTwo && CanStartSecondPhase;
         Level = level;
+        To(Game);
+    }
+
+    public void StartTraining()
+    {
+        Training = true;
+        StartInPhaseTwo = false;
         To(Game);
     }
 
@@ -68,6 +78,7 @@ public sealed class SceneCut : System.IDisposable
     {
         destination = scene;
         Returning = scene == Main;
+        if (Returning) Training = false;
         Retry = retry;
         progress = 0;
         mask.enabled = true;

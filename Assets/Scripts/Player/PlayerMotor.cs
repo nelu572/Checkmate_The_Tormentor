@@ -54,8 +54,9 @@ internal sealed class PlayerMotor
 
     public void Turn(Vector2 look)
     {
-        Yaw += look.x * .115f;
-        Pitch = Clamp(Pitch - look.y * .115f, -83, 77);
+        float sensitivity = .115f * (GameSettings.Sensitivity / 100f);
+        Yaw += look.x * sensitivity;
+        Pitch = Clamp(Pitch - look.y * sensitivity, -83, 77);
     }
 
     public void FadeDash(float dt) => dash = Max(0, dash - dt);
@@ -105,13 +106,17 @@ internal sealed class PlayerMotor
         return jumpRemaining > 0 ? 0 : Clamp01(input.magnitude);
     }
 
-    public void ResolveDamage(float dt, int damage)
+    public void ResolveDamage(float dt, int damage, bool practice)
     {
         Hurt = MoveTowards(Hurt, 0, dt * 2.6f);
-        if (damage > 0 && invulnerable <= 0)
+        // 훈련에서는 공격마다 대시 허용 여부를 판정한 결과를 그대로 피격 효과에 반영한다.
+        if (damage > 0 && (practice || invulnerable <= 0))
         {
-            Health = Max(0, Health - damage);
             Hurt = 1;
+            sound.Play("hurt");
+            if (practice) return;
+
+            Health = Max(0, Health - damage);
             invulnerable = .25f;
             knockback = 24;
             sweepDirection = boss.SweepDirection;
@@ -123,7 +128,6 @@ internal sealed class PlayerMotor
                 sweepDirection = (Vector3.ProjectOnPlane(sweepDirection, away) + away.normalized * .65f).normalized;
                 knockback = 30;
             }
-            sound.Play("hurt");
         }
     }
 }

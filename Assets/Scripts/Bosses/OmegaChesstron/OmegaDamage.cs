@@ -264,7 +264,7 @@ internal sealed partial class OmegaChesstron
     {
         heavy = false;
         if (!Ready && !Fused) return false;
-        float nearest = 5.15f;
+        float nearest = PlayerWeapons.SwordReach;
         Vector3 contact = default;
         bool found = false;
         int side = 0;

@@ -24,7 +24,8 @@ internal sealed class TormentorEncounter : BossEncounter
 
     public override IDuelBoss Boss => giant;
     public override float PhaseProgress => giant.RoarProgress;
-    public override Vector3 ResultOrigin(bool won) => won ? rig.LandingCenter : root.position;
+    public override Vector3 VictoryOrigin => rig.LandingCenter;
+    public override Vector3 DefeatFocus => rig.Head.parent.position;
 
     public override (Vector3 position, float pitch, bool bow) Start(bool phaseTwo)
     {
@@ -35,7 +36,7 @@ internal sealed class TormentorEncounter : BossEncounter
         return (position, -11, true);
     }
 
-    public override void Intro(float previous, float elapsed, Vector3 player, bool bow)
+    public override void Intro(float previous, float elapsed, Vector3 player)
     {
         float t = elapsed / IntroDuration;
         if (t < .19f)
@@ -56,19 +57,19 @@ internal sealed class TormentorEncounter : BossEncounter
 
     public override void EndIntro() => rig.Sample(TormentorRig.Motion.Idle, 0, true);
 
-    public override Vector3 BeginPhase(Vector3 player, bool bow, bool fromHit)
+    public override Vector3 BeginPhase(Vector3 player, bool fromHit)
     {
         if (fromHit) giant.BeginRoar(player);
-        Roar(giant, bow);
+        Roar(giant);
         return player;
     }
 
-    public override Vector3 AdvancePhase(float dt, Vector3 player, bool bow, bool skip)
+    public override Vector3 AdvancePhase(float dt, Vector3 player, bool skip)
     {
         if (skip) giant.FinishRoar();
         else giant.Tick(dt, player, false);
         smoke.Tick(dt, giant.Transitioning ? SmoothStep(0, 1, InverseLerp(.33f, .46f, PhaseProgress)) : 1);
-        if (giant.Transitioning) Roar(giant, bow);
+        if (giant.Transitioning) Roar(giant);
         return giant.PhasePlayer;
     }
 
@@ -124,11 +125,11 @@ internal sealed class TormentorEncounter : BossEncounter
             float p = SmoothStep(0, 1, InverseLerp(.54f, 1, t));
             var eye = root.TransformPoint(7 * (1 - p), 1.15f + .57f * p, 16 + 4 * p);
             float match = SmoothStep(0, 1, InverseLerp(.78f, 1, t));
-            shots.Shot(eye, root.TransformPoint(0, Lerp(6.25f, 5.61f, match), 0), Lerp(59 - 5 * p, 79, match), 0);
+            shots.Shot(eye, root.TransformPoint(0, Lerp(6.25f, 5.61f, match), 0), Lerp(59 - 5 * p, GameSettings.Fov, match), 0);
         }
     }
 
-    void Roar(Tormentor boss, bool bow)
+    void Roar(Tormentor boss)
     {
         float t = boss.RoarProgress;
         float shake = boss.Tremor;
@@ -155,7 +156,7 @@ internal sealed class TormentorEncounter : BossEncounter
         {
             var king = rig.Head.TransformPoint(Vector3.up * 1.86f);
             var delta = root.rotation * new Vector3(3.5f, -2.3f, 8);
-            shots.Shot(king + delta, king, 41 + shake * 8, shake);
+            shots.Shot(king + delta, king, 41 + shake * 8 * GameSettings.Shake, shake);
         }
         else
         {
@@ -163,7 +164,7 @@ internal sealed class TormentorEncounter : BossEncounter
             float back = SmoothStep(0, 1, InverseLerp(.82f, 1, t));
             var eye = Vector3.Lerp(root.TransformPoint(-4 + 5 * p, .75f + p, 13 + 5 * p),
                 boss.PhasePlayer + Vector3.up * 1.72f, back);
-            shots.Shot(eye, root.TransformPoint(0, 5.7f, 0), Lerp(61 - 10 * p, bow ? 79 : 74, back), shake);
+            shots.Shot(eye, root.TransformPoint(0, 5.7f, 0), Lerp(61 - 10 * p, GameSettings.Fov, back), shake);
         }
     }
 }

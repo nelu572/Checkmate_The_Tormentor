@@ -9,7 +9,7 @@ public sealed class Court : MonoBehaviour
     public static Vector3 ClampPlayer(Vector3 p) =>
         new(Mathf.Clamp(p.x, -PlayerLimit, PlayerLimit), 0, Mathf.Clamp(p.z, -PlayerLimit, PlayerLimit));
 
-    public void Build(Shader sky)
+    public void Build(Shader sky, bool training = false)
     {
         RenderSettings.skybox = new Material(sky);
         RenderSettings.ambientMode = AmbientMode.Trilight;
@@ -46,10 +46,19 @@ public sealed class Court : MonoBehaviour
 
         var ebony = ChessWood.Material("1B1413", .29f);
         var walnut = ChessWood.Material("48291A", .26f);
-        Piece("king", 24, -39, 44, ebony);
-        Piece("pawn", 13, -28, 52, walnut);
-        Piece("bishop", 22, 33, 47, ebony);
-        Piece("pawn", 12, 43, 34, walnut);
+        if (training)
+        {
+            // 정면에 표적과 혼동할 수 있는 배경 기물을 두지 않는다.
+            Piece("pawn", 11, -53, 16, walnut);
+            Piece("rook", 19, 53, 11, ebony);
+        }
+        else
+        {
+            Piece("king", 24, -39, 44, ebony);
+            Piece("pawn", 13, -28, 52, walnut);
+            Piece("bishop", 22, 33, 47, ebony);
+            Piece("pawn", 12, 43, 34, walnut);
+        }
         Piece("queen", 22, 56, -10, ebony);
         Piece("rook", 16, 23, -48, walnut);
         Piece("pawn", 14, 12, -54, ebony);

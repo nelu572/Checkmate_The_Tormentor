@@ -5,6 +5,7 @@ using static UnityEngine.Mathf;
 /// <summary>활과 검의 전환, 연속 공격 입력, 타격 판정과 무기 자세를 관리한다.</summary>
 internal sealed class PlayerWeapons
 {
+    public const float SwordReach = 5.15f;
     const float DrawTime = .52f;
     const float NockTime = .26f;
     const float WheelQuietTime = .18f;
@@ -25,6 +26,7 @@ internal sealed class PlayerWeapons
     int cutIndex;
 
     public bool BowEquipped { get; private set; }
+    public bool Unarmed { get; private set; }
     public float AimWeight => SmoothStep(0, 1, aim);
     public float Hit => hit;
     public float Kick => hit * impact;
@@ -52,8 +54,17 @@ internal sealed class PlayerWeapons
 
     public void Show(bool visible)
     {
+        visible &= !Unarmed;
         sword.gameObject.SetActive(visible && !BowEquipped);
         bow.gameObject.SetActive(visible && BowEquipped);
+    }
+
+    public void SetUnarmed(bool unarmed)
+    {
+        Unarmed = unarmed;
+        ResetAttack();
+        Show(true);
+        if (!unarmed) EnterFight();
     }
 
     public void Equip(bool useBow)
@@ -95,8 +106,24 @@ internal sealed class PlayerWeapons
         release = MoveTowards(release, 0, slow / NockTime);
     }
 
+    public void LowerOnDefeat(float step, float progress)
+    {
+        if (progress >= 1)
+        {
+            Show(false);
+            return;
+        }
+
+        if (swing >= 0) swing = Min(1, swing + step / SwingDuration[cutIndex]);
+        pull = MoveTowards(pull, 0, step / DrawTime);
+        release = MoveTowards(release, 0, step / NockTime);
+        draw = Max(draw, progress * 1.35f);
+        Pose(0, 0, Vector2.zero, 0);
+    }
+
     public void ReadInput(float dt, Keyboard keys, Mouse mouse)
     {
+        if (Unarmed) return;
         // 휠을 한 번 길게 굴려도 첫 입력에만 전환하고, 마지막 입력부터 간격을 잰다.
         bool scrolled = mouse.scroll.ReadValue().y != 0;
         bool switchByWheel = scrolled && Time.unscaledTime >= wheelReadyAt;
@@ -141,6 +168,7 @@ internal sealed class PlayerWeapons
 
     public void Tick(float dt, PlayerMotor player, bool holding)
     {
+        if (Unarmed) return;
         hit = MoveTowards(hit, 0, dt * 7);
         if (boss.BowImpact > 0)
         {
@@ -208,6 +236,7 @@ internal sealed class PlayerWeapons
 
     public void Pose(float step, float moving, Vector2 look, float rush)
     {
+        if (Unarmed) return;
         Show(true);
         if (bow.gameObject.activeSelf)
             bow.Pose(pull, release, draw * draw, step, moving, look);

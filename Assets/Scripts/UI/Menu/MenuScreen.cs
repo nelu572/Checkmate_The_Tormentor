@@ -16,6 +16,7 @@ public sealed class MenuScreen : MonoBehaviour
     ChessPoster poster;
     SceneCut cut;
     CutMenu menu, bosses, levels, phases, current, next;
+    SettingsScreen settings;
     Difficulty difficulty;
     float pageTime;
     CombatAudio sound;
@@ -43,9 +44,10 @@ public sealed class MenuScreen : MonoBehaviour
         if (result) ResultTitle();
         else MainTitle();
         var options = Group(controls, "Decisions", -559, result ? -167 : -137);
+        if (!result) options.localScale = Vector3.one * .92f;
         menu = result
             ? new CutMenu(options, sound, "다시 도전", "메인으로")
-            : new CutMenu(options, sound, "전투 시작", "게임 종료");
+            : new CutMenu(options, sound, "전투 시작", "훈련장", "설정", "게임 종료");
         current = menu;
         if (!result)
         {
@@ -61,6 +63,7 @@ public sealed class MenuScreen : MonoBehaviour
         Cut(stamp, Diamond, 0,0, 127,127, Gold);
         Cut(stamp, Diamond, 0,0, 106,106, Black);
         Cut(stamp, Crown, 0,2, 53,40, Gold);
+        if (!result) settings = new SettingsScreen(canvas, sound);
         cut = new SceneCut(canvas);
         if (opening)
         {
@@ -187,6 +190,7 @@ public sealed class MenuScreen : MonoBehaviour
             return;
         }
 
+        if (settings != null && settings.Tick()) return;
         Advance(Min(Time.unscaledDeltaTime, summon != null ? 1f / 30 : .06f));
         if (cut.Leaving || summon != null || next != null) return;
         int pick = current.Read();
@@ -225,7 +229,9 @@ public sealed class MenuScreen : MonoBehaviour
             else if (pick >= 0) cut.StartGame(pick == 1, difficulty);
         }
         else if (pick == 0) SwitchMenu(bosses);
-        else if (pick == 1)
+        else if (pick == 1) cut.StartTraining();
+        else if (pick == 2) settings.Open();
+        else if (pick == 3)
         {
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;

@@ -182,7 +182,8 @@ public sealed class AttackEcho : System.IDisposable
         Fade(nextPrint, rage);
         prints[nextPrint].enabled = true;
         nextPrint = (nextPrint + 1) % prints.Length;
-        shutter = close ? MeleeExposure * .5f : Exposure / prints.Length;
+        // 돌진과 도약의 전신 잔상은 한 번에 1~3장 남기되 근접 공격의 잔상 간격은 유지한다.
+        shutter = close ? MeleeExposure * .5f : Exposure / (GameSettings.Quality + 1);
     }
 
     void Fade(int i, float rage)

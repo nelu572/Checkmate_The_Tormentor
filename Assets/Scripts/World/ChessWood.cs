@@ -53,8 +53,16 @@ public static class ChessWood
     public static Transform Make(Transform parent, string piece, float height, Material mat, int sides = 72)
     {
         if (!pieces.TryGetValue((piece, sides), out Mesh mesh) || !mesh)
-            pieces[(piece, sides)] = mesh = Turn(piece, sides);
+        {
+            mesh = Turn(piece, sides);
+            mesh.UploadMeshData(true);
+            pieces[(piece, sides)] = mesh;
+        }
+        return Mount(parent, piece, height, mat, mesh);
+    }
 
+    internal static Transform Mount(Transform parent, string piece, float height, Material mat, Mesh mesh)
+    {
         var root = Forge.Group(parent, piece, Vector3.zero);
         root.localScale = Vector3.one * height;
         root.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
@@ -77,7 +85,7 @@ public static class ChessWood
         return root;
     }
 
-    static Mesh Turn(string kind, int sides)
+    internal static Mesh Turn(string kind, int sides)
     {
         float width = kind == "pawn" ? .31f : kind == "rook" ? .305f : .244f;
         var profile = new List<Vector2>();
@@ -169,7 +177,6 @@ public static class ChessWood
         }
         var mesh = new Mesh { name = kind, vertices = points, triangles = triangles };
         mesh.RecalculateNormals();
-        mesh.UploadMeshData(true);
         return mesh;
     }
 }

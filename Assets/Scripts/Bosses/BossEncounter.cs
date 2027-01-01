@@ -32,13 +32,13 @@ internal abstract class BossEncounter : System.IDisposable
 
     public abstract IDuelBoss Boss { get; }
     public abstract (Vector3 position, float pitch, bool bow) Start(bool phaseTwo);
-    public abstract void Intro(float previous, float elapsed, Vector3 player, bool bow);
+    public abstract void Intro(float previous, float elapsed, Vector3 player);
     public virtual void EndIntro() { }
 
     public abstract float PhaseProgress { get; }
     public virtual Vector3 PhaseFocus => root.position + Vector3.up * 5.7f;
-    public abstract Vector3 BeginPhase(Vector3 player, bool bow, bool fromHit);
-    public abstract Vector3 AdvancePhase(float dt, Vector3 player, bool bow, bool skip);
+    public abstract Vector3 BeginPhase(Vector3 player, bool fromHit);
+    public abstract Vector3 AdvancePhase(float dt, Vector3 player, bool skip);
 
     public virtual (float fov, float shake) Aim => (65, 1);
     public virtual float ArrowHitStop => .03f;
@@ -48,7 +48,8 @@ internal abstract class BossEncounter : System.IDisposable
     public virtual void ShowAim(bool bow) { }
 
     public virtual void Finish(float elapsed, float dt) => Boss.Finish(elapsed);
-    public virtual Vector3 ResultOrigin(bool won) => root.position;
+    public virtual Vector3 VictoryOrigin => root.position;
+    public virtual Vector3 DefeatFocus => PhaseFocus;
     public virtual float ResultYaw => -18;
     public virtual void Dispose() { }
 

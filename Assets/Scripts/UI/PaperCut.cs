@@ -6,7 +6,7 @@ using static UnityEngine.Mathf;
 [RequireComponent(typeof(CanvasRenderer))]
 public sealed class PaperCut : Graphic
 {
-    public enum Form { Band, Torn, Edge, Pointer, Flash, Check, Diamond, Crown, Shield, Pawn, Blade, Bow, Reticle }
+    public enum Form { Band, Torn, Edge, Pointer, Flash, Check, Diamond, Crown, Shield, Pawn, Blade, Bow, Reticle, Gear, Heart }
 
     public Form shape;
 
@@ -97,6 +97,12 @@ public sealed class PaperCut : Graphic
                 Quad(.21f, .17f, .4f, .51f, .6f, .51f, .79f, .17f);
                 Quad(.12f, 0, .18f, .13f, .82f, .13f, .88f, 0);
                 break;
+            case Form.Heart:
+                Tri(0, .53f, 1, .53f, .5f, 0);
+                Box(0, .53f, 1, .26f);
+                Quad(0, .79f, .17f, .97f, .34f, .97f, .5f, .79f);
+                Quad(.5f, .79f, .66f, .97f, .83f, .97f, 1, .79f);
+                break;
             case Form.Blade:
                 Quad(.415f, .33f, .405f, .84f, .595f, .84f, .585f, .33f);
                 Tri(.405f, .84f, .5f, 1, .595f, .84f);
@@ -119,6 +125,18 @@ public sealed class PaperCut : Graphic
             case Form.Reticle:
                 Circle(.5f, .5f, .49f, .39f);
                 Circle(.5f, .5f, .115f);
+                break;
+            case Form.Gear:
+                Circle(.5f, .5f, .39f, .18f);
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = i * PI / 4;
+                    float x = Cos(a), y = Sin(a);
+                    Quad(.5f + .34f*x - .12f*y, .5f + .34f*y + .12f*x,
+                         .5f + .49f*x - .08f*y, .5f + .49f*y + .08f*x,
+                         .5f + .49f*x + .08f*y, .5f + .49f*y - .08f*x,
+                         .5f + .34f*x + .12f*y, .5f + .34f*y - .12f*x);
+                }
                 break;
         }
     }

@@ -18,7 +18,7 @@ public sealed partial class Tormentor : MonoBehaviour, ICrownBoss
     const float MeleeRange = 15.5f;
     const float BowRange = 17.5f;
     const float ShockContact = 78; // 포효 모션에서 충격파가 플레이어에게 닿는 프레임
-    const float SwordReach = 5.15f;
+    const float SwordReach = PlayerWeapons.SwordReach;
     const int KingImpact = 106, KingRecall = 144;
     const float KingExposure = 1f; // 킹이 착지한 뒤 회수되기까지의 초
     const float WakeRadius = 12.25f;

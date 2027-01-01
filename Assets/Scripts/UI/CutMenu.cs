@@ -11,7 +11,7 @@ public sealed class CutMenu
     struct Row
     {
         public RectTransform root, arrow, check;
-        public PaperCut band;
+        public PaperCut band, gear;
         public Text label;
         public float weight;
     }
@@ -53,6 +53,12 @@ public sealed class CutMenu
 
     public bool IsBack(int index) => IsSubmenu && index == rows.Length - 1;
 
+    public void AddSettingsIcon(int index)
+    {
+        ref var row = ref rows[index];
+        row.gear = Cut(row.root, Gear, -88, 3, 35, 35, Paper);
+    }
+
     public void Reset(int selection = 0)
     {
         focus = selection;
@@ -90,6 +96,7 @@ public sealed class CutMenu
             row.root.localRotation = Quaternion.Euler(0, 0, (i % 2 == 0 ? 4 : 2) - (1 - t) * 9);
             row.band.color = Color.Lerp(Black, Paper, w);
             row.label.color = Color.Lerp(Paper, Black, w);
+            if (row.gear) row.gear.color = row.label.color;
             row.arrow.gameObject.SetActive(selected);
             row.check.gameObject.SetActive(selected);
             if (!selected) continue;

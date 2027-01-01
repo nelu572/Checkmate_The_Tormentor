@@ -74,7 +74,7 @@ public sealed class Summoning
         // 매 프레임 착지 구도에서 시작해 아래로 크게 내리친 뒤 두 번 작게 반동을 준다.
         shots.Assemble(Impact, 1);
         float decay = (1 - t) * (1 - .36f * t);
-        var shake = new Vector2(.018f * Sin(4.1f * PI * t + .17f), -.056f * Cos(3.35f * PI * t - .69f)) * decay;
+        var shake = new Vector2(.018f * Sin(4.1f * PI * t + .17f), -.056f * Cos(3.35f * PI * t - .69f)) * decay * GameSettings.Shake;
         float scale = 2 * Tan(Fov * .5f * Deg2Rad);
         view.transform.rotation *= Quaternion.Euler(Atan(shake.y * scale) * Rad2Deg, -Atan(shake.x * scale) * Rad2Deg, 0);
         return shake;

@@ -7,6 +7,8 @@ using static UnityEngine.Mathf;
 /// <summary>보스와 플레이어의 공통 전투 정보, 컷신 자막, 일시정지 화면을 표시한다.</summary>
 public sealed partial class DuelUI : MonoBehaviour
 {
+    public enum PauseAction { None = -1, Resume, Settings, Retry, Main }
+
     RectTransform hud, bossPanel, singleHealth, damageTrail, vital, weapon, life, lifeTrail, dodge;
     RectTransform reticle, hitMarker, upper, lower, banner, skipTag, pauseSheet, pauseTitle;
     CanvasGroup hudGroup, pause, cinema, reveal, skipGroup;
@@ -14,6 +16,7 @@ public sealed partial class DuelUI : MonoBehaviour
     Image hitTint, injury;
     PaperCut enemy, bowIcon, swordIcon;
     CutMenu options;
+    SettingsScreen settings;
     Duel.State current;
     int lastHP = -1;
     float hudTime, pauseTime, delayedLife, lossTime;
@@ -22,7 +25,7 @@ public sealed partial class DuelUI : MonoBehaviour
 
     public SceneCut Build(CombatAudio sound, IDuelBoss boss)
     {
-        string bossName = BossCatalog.Get(SceneCut.Boss).DisplayName;
+        string bossName = boss is TrainingRange ? "훈련장" : BossCatalog.Get(SceneCut.Boss).DisplayName;
         phaseTitle = boss is Tormentor ? "거신병의 포효" : bossName;
         splitPhase = boss is OmegaChesstron;
 
@@ -38,7 +41,7 @@ public sealed partial class DuelUI : MonoBehaviour
         BuildHealth(bossName, boss);
         BuildPlayer();
         if (splitPhase) BuildOmegaMarks();
-        BuildCinema(canvas, bossName);
+        if (boss is not TrainingRange) BuildCinema(canvas, bossName);
         BuildPause(canvas, sound);
         return new SceneCut(canvas);
     }
@@ -47,6 +50,11 @@ public sealed partial class DuelUI : MonoBehaviour
     {
         bossPanel = Group(hud, bossName);
         bossPanel.anchorMin = bossPanel.anchorMax = new Vector2(.5f, 1);
+        if (boss is TrainingRange)
+        {
+            BuildTraining();
+            return;
+        }
         singleHealth = splitPhase ? Group(bossPanel, "Combined") : bossPanel;
         Cut(singleHealth, Torn, 1, 0, 919, 63, Black, .3f);
         Cut(singleHealth, Edge, -292, -28, 360, 12, Red);
@@ -171,14 +179,17 @@ public sealed partial class DuelUI : MonoBehaviour
         Cut(pauseSheet, Torn, -3, 211, 782, 218, Red, 7);
         pauseTitle = Headline(pauseSheet, "PAUSE", -13, 237, 637, 174, Paper, 8);
         Cut(pauseSheet, Check, -199, 118, 257, 34, Paper, 5);
-        options = new CutMenu(Group(pauseSheet, "Options", -77, 8), sound, "계속하기", "다시 도전", "메인으로");
+        string retry = SceneCut.Training ? "훈련 초기화" : "다시 도전";
+        options = new CutMenu(Group(pauseSheet, "Options", -77, 8), sound, "계속하기", "설정", retry, "메인으로");
+        options.AddSettingsIcon((int)PauseAction.Settings);
+        settings = new SettingsScreen(canvas, sound);
     }
 
     public void Show(Duel.State state)
     {
         current = state;
         bool film = state is Duel.State.Intro or Duel.State.Phase;
-        cinema.gameObject.SetActive(film);
+        if (cinema) cinema.gameObject.SetActive(film);
         if (film)
         {
             bool phaseTwo = state == Duel.State.Phase;
@@ -227,11 +238,20 @@ public sealed partial class DuelUI : MonoBehaviour
         banner.anchoredPosition = new Vector2(417 - (1 - show) * 684, 214);
     }
 
-    public int PauseChoice() => options.Read();
+    public PauseAction PauseChoice(bool escape)
+    {
+        if (settings.Tick()) return PauseAction.None;
+        if (escape) return PauseAction.Resume;
+        var choice = (PauseAction)options.Read();
+        if (choice != PauseAction.Settings) return choice;
+        settings.Open();
+        return PauseAction.None;
+    }
 
     public void Animate(float dt, bool leaving)
     {
-        hudTime = MoveTowards(hudTime, current == Duel.State.Fighting && !leaving ? 1 : 0, dt * 4.8f);
+        bool showHud = current is Duel.State.Fighting or Duel.State.DodgeResult;
+        hudTime = MoveTowards(hudTime, showHud && !leaving ? 1 : 0, dt * 4.8f);
         float t = SmoothStep(0, 1, hudTime);
         hud.gameObject.SetActive(hudTime > 0);
         hudGroup.alpha = t;
@@ -287,7 +307,8 @@ public sealed partial class DuelUI : MonoBehaviour
         }
         dodge.localScale = new Vector3(dash, 1, 1);
         bool phaseTwo = boss.Enraged;
-        if (!splitPhase || !phaseTwo)
+        if (boss is TrainingRange range) UpdateTraining(range, bow, dash, view);
+        else if (!splitPhase || !phaseTwo)
         {
             enemy.rectTransform.localScale = new Vector3(health, 1, 1);
             delayedLife = MoveTowards(delayedLife, health, Time.unscaledDeltaTime * .12f);
@@ -297,8 +318,9 @@ public sealed partial class DuelUI : MonoBehaviour
         }
         bowIcon.gameObject.SetActive(bow);
         swordIcon.gameObject.SetActive(!bow);
-        injury.color = new Color(.78f, .03f, .08f, hurt * .09f);
-        hitTint.color = new Color(1, .92f, .64f, hit * .055f);
+        float intensity = GameSettings.ScreenEffects;
+        injury.color = new Color(.78f, .03f, .08f, hurt * .09f * intensity);
+        hitTint.color = new Color(1, .92f, .64f, hit * .055f * intensity);
         hitMarker.gameObject.SetActive(hit > .05f);
         hitMarker.localScale = Vector3.one * (.86f + .32f * hit);
 

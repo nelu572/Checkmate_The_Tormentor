@@ -12,7 +12,7 @@ public sealed partial class BigRook
     bool Target(Vector3 eye, Vector3 direction, bool melee, out Vector3 point, out Part contact)
     {
         float extra = melee ? .89f : 0;
-        float reach = melee ? 5.15f : direction.y < 0 ? Min(55, -eye.y / direction.y) : 55;
+        float reach = melee ? PlayerWeapons.SwordReach : direction.y < 0 ? Min(55, -eye.y / direction.y) : 55;
         float nearest = reach;
         bool found = false;
         var part = Part.Body;

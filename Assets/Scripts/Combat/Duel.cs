@@ -6,7 +6,7 @@ using static UnityEngine.Mathf;
 /// <summary>한 판의 진행 상태와 플레이어, 보스, 연출의 갱신 순서를 관리한다.</summary>
 public sealed class Duel : MonoBehaviour
 {
-    public enum State { Intro, Fighting, PhaseHit, Phase, Paused, Ending }
+    public enum State { Intro, Fighting, PhaseHit, Phase, Paused, Ending, DodgeResult }
     public State Current { get; private set; }
 
     [SerializeField] Camera view;
@@ -37,18 +37,19 @@ public sealed class Duel : MonoBehaviour
 
     void Awake()
     {
-        court.Build(sky);
+        court.Build(sky, SceneCut.Training);
         boundary = court.BuildBoundary();
         shots = new DuelCamera(view, bossRoot, gameObject.AddComponent<Volume>(), DuelImpulse.Create());
 
         effects = gameObject.AddComponent<CombatEffects>();
         effects.Build();
 
-        var definition = BossCatalog.Get(SceneCut.Boss);
+        var definition = SceneCut.Training ? null : BossCatalog.Get(SceneCut.Boss);
         sound = gameObject.AddComponent<CombatAudio>();
         sound.Build(definition);
 
-        encounter = definition.Create(new BossContext(bossRoot, shots, effects, sound));
+        var context = new BossContext(bossRoot, shots, effects, sound);
+        encounter = definition == null ? new TrainingRange(context) : definition.Create(context);
         boss = encounter.Boss;
         player = new PlayerMotor(boss, bossRoot, sound);
         weapons = new PlayerWeapons(sword, view.transform, sound, encounter);
@@ -68,7 +69,8 @@ public sealed class Duel : MonoBehaviour
         Add("CombatWarning");
         Add("CourtBoundary");
         Add("BladeSteel");
-        foreach (var shader in definition.Shaders) Add(shader);
+        if (definition != null)
+            foreach (var shader in definition.Shaders) Add(shader);
 
         shaders.WarmUp();
         Destroy(shaders);
@@ -86,13 +88,16 @@ public sealed class Duel : MonoBehaviour
         {
             pausedFrom = Current;
             weapons.CancelInput();
+            sound.SetPaused(true);
         }
+        else if (Current == State.Paused) sound.SetPaused(false);
+
         Current = state;
         encounter.OnStateChanged(state);
-        bool playing = state is not (State.Paused or State.Ending);
+        bool playing = state is not (State.Paused or State.Ending or State.DodgeResult);
         bool firstPerson = (state == State.Paused ? pausedFrom : state) is State.Fighting or State.PhaseHit;
         boundary.SetActive(firstPerson);
-        weapons.Show(firstPerson);
+        weapons.Show(firstPerson || (state == State.Ending && player.Health == 0));
         ui.Show(state);
         Cursor.lockState = playing ? CursorLockMode.Locked : CursorLockMode.None;
         Cursor.visible = !playing;
@@ -112,10 +117,10 @@ public sealed class Duel : MonoBehaviour
         }
 
         shots.Grade();
-        if (!SceneCut.Retry)
+        if (!SceneCut.Retry && !SceneCut.Training)
         {
             Change(State.Intro);
-            encounter.Intro(0, 0, player.Position, weapons.BowEquipped);
+            encounter.Intro(0, 0, player.Position);
             sound.Play("windup");
         }
         else EnterFight();
@@ -135,7 +140,7 @@ public sealed class Duel : MonoBehaviour
         Change(State.Phase);
         shots.Grade();
         if (fromHit && !skip) shots.BeginPullback();
-        player.Position = encounter.BeginPhase(player.Position, weapons.BowEquipped, fromHit);
+        player.Position = encounter.BeginPhase(player.Position, fromHit);
         if (skip) Cinematic(0, true);
     }
 
@@ -145,7 +150,7 @@ public sealed class Duel : MonoBehaviour
         effects.Tick(dt);
         if (Current == State.Phase)
         {
-            player.Position = encounter.AdvancePhase(dt, player.Position, weapons.BowEquipped, skip);
+            player.Position = encounter.AdvancePhase(dt, player.Position, skip);
             if (boss.Transitioning)
             {
                 ui.Cinematic(encounter.PhaseProgress, true);
@@ -161,7 +166,7 @@ public sealed class Duel : MonoBehaviour
             elapsed += dt;
             if (!skip && elapsed < BossEncounter.IntroDuration)
             {
-                encounter.Intro(previous, elapsed, player.Position, weapons.BowEquipped);
+                encounter.Intro(previous, elapsed, player.Position);
                 ui.Cinematic(elapsed / BossEncounter.IntroDuration, false);
                 return;
             }
@@ -221,26 +226,34 @@ public sealed class Duel : MonoBehaviour
         var keys = Keyboard.current;
         if (Current == State.Ending)
         {
-            elapsed += dt;
-            encounter.Finish(elapsed, dt);
-            effects.Tick(dt);
-            FrameResult(dt);
-            if (elapsed >= (player.Health > 0 ? 2 : 1.2f))
-                cut.To(SceneCut.Result);
+            FinishDuel(dt);
+            return;
+        }
+
+        if (Current == State.DodgeResult)
+        {
+            var choice = ui.DodgeChoice(dt);
+            if (choice == DuelUI.DodgeAction.None) return;
+
+            var range = (TrainingRange)boss;
+            range.SetMode(player, choice == DuelUI.DodgeAction.Retry);
+            weapons.SetUnarmed(range.Dodging);
+            Change(State.Fighting);
+            Present(0, Vector2.zero);
             return;
         }
 
         if (Current == State.Paused)
         {
-            int choice = keys != null && keys.escapeKey.wasPressedThisFrame ? 0 : ui.PauseChoice();
-            if (choice == 0)
+            var choice = ui.PauseChoice(keys?.escapeKey.wasPressedThisFrame == true);
+            if (choice == DuelUI.PauseAction.Resume)
             {
                 Change(pausedFrom);
                 if (Current == State.Intro) ui.Cinematic(elapsed / BossEncounter.IntroDuration, false);
                 if (Current == State.Phase) ui.Cinematic(encounter.PhaseProgress, true);
             }
-            else if (choice == 1) cut.To(SceneCut.Game, true);
-            else if (choice == 2) cut.To(SceneCut.Main);
+            else if (choice == DuelUI.PauseAction.Retry) cut.To(SceneCut.Game, true);
+            else if (choice == DuelUI.PauseAction.Main) cut.To(SceneCut.Main);
             return;
         }
         if (keys != null && keys.escapeKey.wasPressedThisFrame)
@@ -261,21 +274,32 @@ public sealed class Duel : MonoBehaviour
 #endif
         fightTime += dt;
         weapons.ReadInput(dt, keys, mouse);
-        Vector2 look = mouse.delta.ReadValue() * Lerp(1, .45f, weapons.AimWeight);
+        Vector2 look = mouse.delta.ReadValue() * Lerp(1, GameSettings.AimSensitivity / 100f, weapons.AimWeight);
+        if (GameSettings.InvertY) look.y = -look.y;
 #if UNITY_WEBGL && !UNITY_EDITOR
         if (!wasLocked || !pointerLocked) look = Vector2.zero;
 #endif
-        player.Turn(look);
         Fight(weapons.ApplyHitStop(dt), keys, mouse, look);
     }
 
     /// <summary>화살이나 검으로 페이즈 전환이 시작되면 같은 프레임의 후속 판정을 중단한다.</summary>
     void Fight(float dt, Keyboard keys, Mouse mouse, Vector2 look)
     {
-        Vector3 input = new((keys.dKey.isPressed ? 1 : 0) - (keys.aKey.isPressed ? 1 : 0), 0,
-            (keys.wKey.isPressed ? 1 : 0) - (keys.sKey.isPressed ? 1 : 0));
-        float moving = player.Move(dt, input, keys.leftShiftKey.wasPressedThisFrame,
-            keys.spaceKey.wasPressedThisFrame, weapons.AimWeight);
+        var range = boss as TrainingRange;
+        float moving = 0;
+        if (range == null || !range.Waiting)
+        {
+            player.Turn(look);
+            Vector3 input = new((keys.dKey.isPressed ? 1 : 0) - (keys.aKey.isPressed ? 1 : 0), 0,
+                (keys.wKey.isPressed ? 1 : 0) - (keys.sKey.isPressed ? 1 : 0));
+            moving = player.Move(dt, input, keys.leftShiftKey.wasPressedThisFrame,
+                keys.spaceKey.wasPressedThisFrame, weapons.AimWeight);
+        }
+        if (range != null && range.UpdateClock(dt, player, keys.eKey.wasPressedThisFrame))
+        {
+            weapons.SetUnarmed(range.Dodging);
+            moving = 0;
+        }
         int damage = boss.Tick(dt, player.Position, player.Evading);
         effects.Tick(dt);
         if (boss.Transitioning)
@@ -285,7 +309,7 @@ public sealed class Duel : MonoBehaviour
         }
 
         encounter.TickEffects(dt);
-        player.ResolveDamage(dt, damage);
+        player.ResolveDamage(dt, damage, boss is TrainingRange);
         weapons.Tick(dt, player, mouse.leftButton.isPressed);
         if (boss.Transitioning)
         {
@@ -294,23 +318,59 @@ public sealed class Duel : MonoBehaviour
         }
 
         Present(moving, look);
+        if (range != null && range.FallTime >= DuelCamera.FallDuration)
+        {
+            Change(State.DodgeResult);
+            ui.OpenDodgeResult(range);
+            return;
+        }
         if (mouse.leftButton.wasReleasedThisFrame) weapons.ReleaseArrow(player);
         if (player.Health > 0 && boss.Health > 0) return;
 
         elapsed = 0;
         SceneCut.Last = (player.Health > 0, fightTime, player.Health, CeilToInt(boss.Health * 100));
         Change(State.Ending);
+        if (player.Health == 0)
+        {
+            effects.ClearWarnings();
+            effects.StopArrow();
+            shots.BeginDefeat(player, encounter.DefeatFocus);
+            sound.PlayDefeat();
+            return;
+        }
+
         shots.Grade();
         effects.ResetEffects();
-        sound.Play(player.Health > 0 ? "victory" : "defeat");
+        sound.Play("victory");
     }
 
-    void FrameResult(float dt)
+    /// <summary>패배 직후에는 판정 없이 손동작과 파편만 느리게 재생하고 실제 시간에 맞춰 시점을 낮춘다.</summary>
+    void FinishDuel(float dt)
     {
-        bool won = player.Health > 0;
-        Vector3 origin = encounter.ResultOrigin(won);
-        Vector3 focus = origin + bossRoot.rotation * (won ? new Vector3(0, .8f, 1.8f) : new Vector3(0, 6, 0));
-        Vector3 end = origin + bossRoot.rotation * (won ? new Vector3(-6, 8.8f, 14) : new Vector3(0, 2, 18));
+        float previous = elapsed;
+        elapsed += dt;
+        bool lost = player.Health == 0;
+        float step = lost ? dt * SmoothStep(.1f, 1, InverseLerp(.12f, .3f, elapsed)) : dt;
+        encounter.Finish(elapsed, step);
+        effects.Tick(step);
+        if (lost)
+        {
+            shots.Fall(player, elapsed, true);
+            if (previous < DuelCamera.Landing)
+            {
+                weapons.LowerOnDefeat(step, elapsed / DuelCamera.Landing);
+                if (elapsed >= DuelCamera.Landing) sound.Play("step", .8f);
+            }
+        }
+        else FrameVictory(dt);
+        if (elapsed >= (lost ? DuelCamera.DefeatDuration : 2)) cut.To(SceneCut.Result);
+    }
+
+    void FrameVictory(float dt)
+    {
+        Vector3 origin = encounter.VictoryOrigin;
+        Vector3 focus = origin + bossRoot.rotation * new Vector3(0, .8f, 1.8f);
+        Vector3 end = origin + bossRoot.rotation * new Vector3(-6, 8.8f, 14);
         float blend = 1 - Exp(-4.5f * dt);
         view.transform.position = Vector3.Lerp(view.transform.position, end, blend);
         var angle = Quaternion.Euler(0, encounter.ResultYaw, 0) * Quaternion.LookRotation(focus - end);

@@ -173,6 +173,19 @@ internal sealed partial class OmegaChesstron : ICrownBoss
     public bool Transitioning { get; private set; }
     public float PhaseTime { get; private set; }
     public Vector3 PhaseFocus => Center + Vector3.up * 5.8f;
+    public Vector3 DefeatFocus
+    {
+        get
+        {
+            if (!split) return Vector3.Lerp(PhaseFocus, CrownPoint, .35f);
+            // 분리된 두 기체 사이가 비어 있으므로 살아 있는 쪽 중 가까운 상체를 본다.
+            if (drillHP <= 0) return pair.BeltPoint;
+            if (knightHP <= 0) return pair.ChestPoint;
+            var air = pair.BeltPoint;
+            var ground = pair.ChestPoint;
+            return (air - player).sqrMagnitude < (ground - player).sqrMagnitude ? air : ground;
+        }
+    }
     public Vector3 PhasePlayer => player;
     public int PawnDurability { get; }
     public int PawnGoal => 2;

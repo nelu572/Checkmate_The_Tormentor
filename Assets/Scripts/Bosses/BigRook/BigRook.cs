@@ -101,6 +101,7 @@ public sealed partial class BigRook : IDuelBoss, System.IDisposable
     public float LandingWarning { get; private set; }
     public float Opening => Fallen ? Clamp01(1 - postureTime / downTime) : 0;
     public Vector3 LandingCenter => Ground((Heel + Head) * .5f);
+    public Vector3 DefeatFocus => Vector3.Lerp(Heel, motion == Toss ? Point("HeadL") : Head, .68f);
     public float Tremor { get; private set; }
     public float BowImpact { get; private set; }
     public bool Enraged { get; private set; }

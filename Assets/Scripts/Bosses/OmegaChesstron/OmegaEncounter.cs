@@ -16,7 +16,8 @@ internal sealed class OmegaEncounter : BossEncounter
     public override Vector3 PhaseFocus => omega.PhaseFocus;
     public override (float fov, float shake) Aim => (71, .28f);
     public override float ArrowHitStop => omega.CounterFlash == 1 ? .065f : .03f;
-    public override Vector3 ResultOrigin(bool won) => omega.Center;
+    public override Vector3 VictoryOrigin => omega.Center;
+    public override Vector3 DefeatFocus => omega.DefeatFocus;
     public override float ResultYaw => 0;
 
     public override (Vector3 position, float pitch, bool bow) Start(bool phaseTwo)
@@ -26,7 +27,7 @@ internal sealed class OmegaEncounter : BossEncounter
         return (position, -16, true);
     }
 
-    public override void Intro(float previous, float elapsed, Vector3 player, bool bow)
+    public override void Intro(float previous, float elapsed, Vector3 player)
     {
         if (elapsed > 0) omega.Intro(elapsed);
         OmegaOpening(elapsed / IntroDuration, omega.CrownPoint);
@@ -34,19 +35,19 @@ internal sealed class OmegaEncounter : BossEncounter
 
     public override void EndIntro() => omega.Intro(0);
 
-    public override Vector3 BeginPhase(Vector3 player, bool bow, bool fromHit)
+    public override Vector3 BeginPhase(Vector3 player, bool fromHit)
     {
         if (fromHit) omega.BeginPhase();
         player = omega.PhasePlayer;
         omega.AdvancePhase(0, false);
-        OmegaSplit(omega, player, bow);
+        OmegaSplit(omega, player);
         return player;
     }
 
-    public override Vector3 AdvancePhase(float dt, Vector3 player, bool bow, bool skip)
+    public override Vector3 AdvancePhase(float dt, Vector3 player, bool skip)
     {
         omega.AdvancePhase(dt, skip);
-        if (omega.Transitioning) OmegaSplit(omega, player, bow);
+        if (omega.Transitioning) OmegaSplit(omega, player);
         return player;
     }
 
@@ -67,11 +68,11 @@ internal sealed class OmegaEncounter : BossEncounter
         float wide = SmoothStep(0, 1, InverseLerp(.34f, 1, t));
         Vector3 eye = root.TransformPoint(Lerp(-11, 0, pan), Lerp(10, 1.72f, wide), Lerp(13, 22, wide));
         Vector3 target = Vector3.Lerp(crown, root.TransformPoint(0, 8, 0), wide);
-        shots.Shot(eye, target, Lerp(61, 79, wide), 0);
+        shots.Shot(eye, target, Lerp(61, GameSettings.Fov, wide), 0);
     }
 
     /// <summary>나이트의 시선과 분리되는 흉곽을 따라간 뒤 두 기체가 조준할 때 1인칭 시점으로 복귀한다.</summary>
-    void OmegaSplit(OmegaChesstron boss, Vector3 player, bool bow)
+    void OmegaSplit(OmegaChesstron boss, Vector3 player)
     {
         float time = boss.PhaseTime;
         float Ease(float a, float b) => SmoothStep(0, 1, InverseLerp(a, b, time));
@@ -114,7 +115,7 @@ internal sealed class OmegaEncounter : BossEncounter
                 12.4f + 2.8f * track + 7 * widen);
             var target = Vector3.Lerp(boss.CrownPoint - Vector3.up * 4.45f, boss.PhaseFocus, widen);
             shots.Shot(Vector3.Lerp(eye, player + Vector3.up * 1.72f, back),
-                target, Lerp(55 - 9 * track + 11 * widen, bow ? 79 : 74, back),
+                target, Lerp(55 - 9 * track + 11 * widen, GameSettings.Fov, back),
                 .38f * Impact(9.48f), -4 * (track - widen));
         }
     }

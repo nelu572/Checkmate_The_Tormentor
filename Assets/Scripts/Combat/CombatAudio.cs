@@ -5,21 +5,31 @@ using UnityEngine;
 public sealed class CombatAudio : MonoBehaviour
 {
     readonly Dictionary<string, AudioClip> clips = new();
-    AudioSource source;
+    AudioSource source, pauseSource;
+    bool paused;
 
     public void Build(bool menuOnly) => BuildCommon(menuOnly);
 
     public void Build(BossDefinition boss)
     {
         var synth = BuildCommon(false);
-        boss.BuildAudio?.Invoke(synth);
+        pauseSource = CreateSource();
+        if (boss == null) synth.AimLock();
+        else boss.BuildAudio?.Invoke(synth);
+    }
+
+    AudioSource CreateSource()
+    {
+        var audio = gameObject.AddComponent<AudioSource>();
+        audio.playOnAwake = false;
+        audio.volume = GameSettings.SfxVolume;
+        return audio;
     }
 
     /// <summary>공통 음향 다음에 보스 전용음도 같은 난수열을 이어 쓰도록 합성기를 반환한다.</summary>
     Synth BuildCommon(bool menuOnly)
     {
-        source = gameObject.AddComponent<AudioSource>();
-        source.playOnAwake = false;
+        source = CreateSource();
         var synth = new Synth(clips);
 
         // 메뉴가 옮겨갈 때의 짧은 체스 말 소리와 선택을 확정하는 두꺼운 타격음이다.
@@ -219,8 +229,33 @@ public sealed class CombatAudio : MonoBehaviour
         return synth;
     }
 
-    public void Play(string cue, float gain = 1) => source.PlayOneShot(clips[cue], .76f * gain);
+    public void ApplyVolume()
+    {
+        source.volume = GameSettings.SfxVolume;
+        if (pauseSource) pauseSource.volume = source.volume;
+    }
+
+    /// <summary>전투 효과음을 멈춘 동안 메뉴에서 발생한 소리만 별도 소스로 재생한다.</summary>
+    public void SetPaused(bool value)
+    {
+        paused = value;
+        if (paused) source.Pause();
+        else source.UnPause();
+    }
+
+    public void Play(string cue, float gain = 1) => (paused ? pauseSource : source).PlayOneShot(clips[cue], .76f * gain);
     public void Stop() => source.Stop();
+
+    /// <summary>패배한 전투 씬의 효과음만 낮고 먹먹하게 남긴다.</summary>
+    public void PlayDefeat()
+    {
+        source.pitch = .79f;
+        source.volume *= .78f;
+#if !UNITY_WEBGL || UNITY_EDITOR
+        gameObject.AddComponent<AudioLowPassFilter>().cutoffFrequency = 920;
+#endif
+        Play("defeat");
+    }
 
     void OnDestroy()
     {
@@ -236,6 +271,18 @@ public sealed class CombatAudio : MonoBehaviour
         float[] samples;
 
         public Synth(Dictionary<string, AudioClip> clips) => this.clips = clips;
+
+        // 회피 훈련과 빅룩에서 조준이 고정되는 순간에 같은 걸쇠 소리를 쓴다.
+        public void AimLock()
+        {
+            Begin(.24f);
+            Noise(0, 1.2f, .022f, 900, 6600);
+            Tone(0, .62f, .037f, 486, 153);
+            Noise(.043f, 1.36f, .029f, 460, 4200);
+            Tone(.043f, .92f, .043f, 182, 95);
+            Tone(.043f, .46f, .064f, 1320);
+            Save("lock");
+        }
 
         public float NextValue() => (float)noise.NextDouble();
 

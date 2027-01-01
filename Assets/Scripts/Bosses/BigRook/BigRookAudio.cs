@@ -3,14 +3,7 @@ internal static class BigRookAudio
 {
     public static void Build(CombatAudio.Synth synth)
     {
-        // 빅룩의 포가 방향을 고정하는 순간에 걸쇠가 맞물리는 소리다.
-        synth.Begin(.24f);
-        synth.Noise(0, 1.2f, .022f, 900, 6600);
-        synth.Tone(0, .62f, .037f, 486, 153);
-        synth.Noise(.043f, 1.36f, .029f, 460, 4200);
-        synth.Tone(.043f, .92f, .043f, 182, 95);
-        synth.Tone(.043f, .46f, .064f, 1320);
-        synth.Save("lock");
+        synth.AimLock();
 
         // 나무 굽이 판을 긁다가 마찰로 멎는 짧은 소리다.
         synth.Begin(.34f);

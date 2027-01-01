@@ -35,7 +35,7 @@ public sealed class DuelImpulse : Graphic
         float injury = hurt * hurt;
         injured = injury > kick || hurt > .4f;
         impact = Max(injury, kick);
-        enabled = Max(impact, rush) > .035f;
+        enabled = GameSettings.ScreenEffects > 0 && Max(impact, rush) > .035f;
         if (enabled) SetVerticesDirty();
     }
 
@@ -46,7 +46,7 @@ public sealed class DuelImpulse : Graphic
         var half = rectTransform.rect.size * .5f;
         var focus = new Vector2(half.x * dash.x * .32f, half.y * dash.y * -.13f) * rush;
         float weight = Max(rush * .72f, impact);
-        float alpha = Clamp01(rush * .58f + impact * .85f);
+        float alpha = Clamp01(rush * .58f + impact * .85f) * GameSettings.ScreenEffects;
         var accent = injured ? Red : Cream;
 
         // 네 변을 고르게 채우되 한 번의 대시 동안 선마다 같은 자리를 유지한다.
