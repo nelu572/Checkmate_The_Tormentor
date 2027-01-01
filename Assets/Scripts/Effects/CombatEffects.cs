@@ -328,10 +328,14 @@ public sealed class CombatEffects : MonoBehaviour
                 Vector3 end = shot.pawn ? shot.pawn.TransformPoint(shot.end) : shot.end;
                 shot.body.position = Vector3.Lerp(shot.start, end, shot.elapsed / shot.duration);
                 shot.body.rotation = Quaternion.FromToRotation(Vector3.up, end - shot.start);
-                // 처음부터 긴 잔상이 플레이어 시야를 가로지르지 않도록 이동 거리에 맞춰 늘린다.
-                float length = Mathf.Min(1.45f, Vector3.Distance(shot.start, shot.body.position) * .55f);
+
+                // 발사 직후에는 짧게 유지하고 멀어질수록 가늘어 보이는 잔상을 보강한다.
+                float distance = Vector3.Distance(shot.start, shot.body.position);
+                float far = Mathf.InverseLerp(3f, 28f, distance);
+                float length = Mathf.Min(Mathf.Lerp(1.45f, 2.3f, far), distance * .55f);
+                float width = Mathf.Lerp(1f, 3.4f, far);
                 shot.trail.localPosition = Vector3.down * (.88f + length * .5f);
-                shot.trail.localScale = new Vector3(1, length, 1);
+                shot.trail.localScale = new Vector3(width, length, width);
             }
         }
 
